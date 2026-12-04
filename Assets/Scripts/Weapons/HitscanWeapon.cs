@@ -9,7 +9,7 @@ namespace Blinkstrike
         [SerializeField] private int _damage = 1;
         [SerializeField] private float _range = 120f;
         [Tooltip("Seconds between shots (cooldown).")]
-        [SerializeField] private float _fireInterval = 0.14f;
+        [SerializeField] private float _fireInterval = 1f;
 
         [Header("Feel")]
         [SerializeField] private float _cameraKick = 0.9f;

@@ -101,11 +101,13 @@ MonoBehaviour:
   _mouseSensitivity: 0.12
   _maxPitch: 88
   _recoilRecovery: 14
-  _walkSpeed: 8.5
-  _sprintSpeed: 9.5
+  _walkSpeed: 15
+  _maxDashCharges: 3
+  _dashSpeed: 28
+  _dashDuration: 0.22
   _groundAcceleration: 70
   _airAcceleration: 18
-  _jumpHeight: 1.15
+  _jumpHeight: 0.75
   _gravity: -26
   _coyoteTime: 0.1
   _jumpBuffer: 0.12
@@ -310,7 +312,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Blinkstrike.HitscanWeapon
   _damage: 1
   _range: 120
-  _fireInterval: 0.14
+  _fireInterval: 1
   _cameraKick: 0.9
   _gunKickBack: 0.06
   _gunRecoverSpeed: 18
@@ -415,4 +417,3 @@ Light:
   m_LightUnit: 1
   m_LuxAtDistance: 1
   m_EnableSpotReflector: 1
-

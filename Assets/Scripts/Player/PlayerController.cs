@@ -159,7 +159,12 @@ namespace Blinkstrike
             else if (_input.DashPressed && DashCharges > 0 && _dashTimeRemaining <= 0 && dt > 0)
             {
                 DashCharges--;
-                _dashDirection = _cameraPivot.forward.normalized;
+                // Capture one of eight horizontal directions when Shift is pressed.
+                Vector2 dashInput = _input.Move;
+                if (dashInput.sqrMagnitude < 0.01f) dashInput = Vector2.up;
+                float dashAngle = Mathf.Atan2(dashInput.x, dashInput.y) * Mathf.Rad2Deg;
+                dashAngle = Mathf.Round(dashAngle / 45f) * 45f;
+                _dashDirection = Quaternion.Euler(0f, transform.eulerAngles.y + dashAngle, 0f) * Vector3.forward;
                 _dashTimeRemaining = _dashDuration;
                 _horizontalVelocity = Vector3.zero;
                 _verticalVelocity = 0;

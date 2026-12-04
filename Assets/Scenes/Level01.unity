@@ -3383,6 +3383,14 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 5023745255003303309, guid: 293724a5195f94fe5af3a786b54b1104, type: 3}
+      propertyPath: _recoilRecovery
+      value: 150
+      objectReference: {fileID: 0}
+    - target: {fileID: 6763971388886226084, guid: 293724a5195f94fe5af3a786b54b1104, type: 3}
+      propertyPath: _fireInterval
+      value: 0.5
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
