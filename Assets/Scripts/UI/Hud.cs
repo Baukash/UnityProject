@@ -107,14 +107,15 @@ namespace Blinkstrike
                     _overlay.color = new Color(0.8f, 0.05f, 0.05f, 0.3f);
                     _messageText.text = "YOU DIED";
                     _messageText.color = new Color(1f, 0.3f, 0.3f);
-                    _subText.text = "Press R to restart";
+                    _subText.text = "R: restart   |   Esc: menu";
                     break;
 
                 case GameState.Won:
                     _overlay.color = new Color(0.1f, 0.3f, 0.9f, 0.2f);
                     _messageText.text = "LEVEL CLEAR";
                     _messageText.color = new Color(0.4f, 0.8f, 1f);
-                    _subText.text = "Time " + FormatTime(_game.ElapsedTime) + "\nPress R to play again";
+                    bool hasNext = GameProgress.HasNext(GameProgress.CurrentIndex());
+_subText.text = "Time " + FormatTime(_game.ElapsedTime) + "\n" + (hasNext ? "N: next level   |   " : "") + "R: replay   |   Esc: menu";
                     break;
             }
         }
