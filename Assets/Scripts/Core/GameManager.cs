@@ -22,6 +22,7 @@ namespace Blinkstrike
 
         public event Action<GameState> StateChanged;
         public event Action EnemyCountChanged;
+        public event Action<Vector3> EnemyKilled;
 
         private InputAction _restart, _next, _menu;
         private PlayerController _player;
@@ -55,6 +56,8 @@ namespace Blinkstrike
         {
             _player = FindAnyObjectByType<PlayerController>();
             if (_player != null) _player.Health.Died += OnPlayerDied;
+            if (_player != null && GameProgress.CurrentIndex() >= GameProgress.TeleportFromIndex)
+                _player.gameObject.AddComponent<TeleportAbility>();
 
             foreach (Grunt grunt in FindObjectsByType<Grunt>(FindObjectsSortMode.None))
             {
@@ -103,8 +106,7 @@ namespace Blinkstrike
         {
             EnemiesAlive = Mathf.Max(0, EnemiesAlive - 1);
             EnemyCountChanged?.Invoke();
-
-            // Victory requires the exit zone after the last kill.
+            EnemyKilled?.Invoke(health.transform.position);
         }
 
         public void ReachExit()

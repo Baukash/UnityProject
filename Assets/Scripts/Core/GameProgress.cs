@@ -10,7 +10,7 @@ namespace Blinkstrike
         public static readonly string[] Levels = { "Level_1", "Level_2", "Level_3", "Level_4", "Level_5" };
 
         // Set to true to open all levels (handy for a demo or a defense)
-        public static bool UnlockAll = true;
+        public static bool UnlockAll = false;
 
         private const string Key = "Blinkstrike.UnlockedLevels";
 
@@ -69,5 +69,7 @@ namespace Blinkstrike
             Time.timeScale = 1f;
             if (Application.CanStreamedLevelBeLoaded(MenuScene)) SceneManager.LoadScene(MenuScene);
         }
+
+        public const int TeleportFromIndex = 3; 
     }
 }

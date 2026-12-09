@@ -74,9 +74,9 @@ namespace Blinkstrike.EditorTools
                 "...FcG............" + "............",
                 "SFFFFFFF.........." + "............",
                 "...FcG.F.........." + "............",
-                ".......G.NPN......" + "....NPN.....",
-                ".......FFFF^....FF" + "F...FF^.....",
-                ".........HFHFFTFFF" + "FGFFHFHFFTFX",
+                ".......G.NPN......" + "....NDN.....",      // было ....NPN.....
+                ".......FFFF^....FF" + "F...FFF.....",      // было F...FF^.....  (лестницы нет)
+                ".........HFHFFTFFF" + "FGFFHFHFFTFF",      // было ...FTFX  (старый выход убран)
                 "................FF" + "G..........." },
                 Tall = new[] { new[] { 9, 1, 11, 3 }, new[] { 22, 1, 24, 3 } } },
         };
@@ -192,7 +192,7 @@ namespace Blinkstrike.EditorTools
 
                     Cube(shell, "Roof", new Vector3(cx, hh * WallH + 0.2f, cz), new Vector3(Cell, 0.4f, Cell), mRoof, false);
 
-                    if (c == 'P' || c == 'N')
+                    if (c == 'P' || c == 'N' || c == 'D')
                         Cube(shell, "Deck", new Vector3(cx, DeckH - 0.25f, cz), new Vector3(Cell, 0.5f, Cell), mDeck, true);
 
                     if (c == 'c')
@@ -201,7 +201,8 @@ namespace Blinkstrike.EditorTools
                     if (c == '^') BuildStairs(shell, cx, z * Cell, mDeck);
 
                     if (c == 'S') { start = new Vector3(cx, 0.1f, cz); hasStart = true; }
-                    if (c == 'X') BuildExit(shell, lights, cx, cz, mExit);
+                    if (c == 'X') BuildExit(shell, lights, cx, cz, 0f, mExit);
+                    if (c == 'D') BuildExit(shell, lights, cx, cz, DeckH, mExit);
 
                     // enemies
                     if (c == 'G') SpawnEnemy(enemies, new Vector3(cx, 0.1f, cz), EnemyKind.Grunt);
@@ -344,18 +345,18 @@ namespace Blinkstrike.EditorTools
             }
         }
 
-        static void BuildExit(Transform shell, Transform lights, float cx, float cz, Material m)
-        {
-            Cube(shell, "ExitPad", new Vector3(cx, 0.05f, cz), new Vector3(4f, 0.1f, 4f), m, false);
-            var go = new GameObject("Exit");
-            go.transform.SetParent(shell, false);
-            go.transform.position = new Vector3(cx, 1.5f, cz);
-            var bc = go.AddComponent<BoxCollider>();
-            bc.size = new Vector3(4f, 3f, 4f);
-            bc.isTrigger = true;
-            go.AddComponent<ExitZone>();
-            PointLight(lights, new Vector3(cx, 2f, cz), ExitC, 4f, 8f);
-        }
+        static void BuildExit(Transform shell, Transform lights, float cx, float cz, float y, Material m)
+            {
+                Cube(shell, "ExitPad", new Vector3(cx, y + 0.05f, cz), new Vector3(4f, 0.1f, 4f), m, false);
+                var go = new GameObject("Exit");
+                go.transform.SetParent(shell, false);
+                go.transform.position = new Vector3(cx, y + 1.5f, cz);
+                var bc = go.AddComponent<BoxCollider>();
+                bc.size = new Vector3(4f, 3f, 4f);
+                bc.isTrigger = true;
+                go.AddComponent<ExitZone>();
+                PointLight(lights, new Vector3(cx, y + 2f, cz), ExitC, 4f, 8f);
+            }
 
         // ---------- Spawning ----------
         static void SpawnEnemy(Transform parent, Vector3 pos, EnemyKind kind)

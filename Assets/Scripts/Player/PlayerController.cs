@@ -233,6 +233,16 @@ namespace Blinkstrike
             if ((flags & CollisionFlags.Above) != 0 && _verticalVelocity > 0f) _verticalVelocity = 0f;
         }
 
+        public void TeleportTo(Vector3 position)
+        {
+            _dashTimeRemaining = 0;
+            _controller.enabled = false;
+            transform.position = position;
+            _controller.enabled = true;
+            _horizontalVelocity = Vector3.zero;
+            _verticalVelocity = 0f;
+        }
+
         private void RespawnIfOutOfBounds()
         {
             Vector3 p = transform.position;

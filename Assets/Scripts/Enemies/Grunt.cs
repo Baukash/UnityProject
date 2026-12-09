@@ -22,7 +22,7 @@ namespace Blinkstrike
         void Start()
         {
             // Configure after all Awake calls, so Health initialization cannot reset this.
-            Health.SetMax(Kind == EnemyKind.Sniper ? 1 : Kind == EnemyKind.Turret ? 3 : 2);
+            Health.SetMax(Kind == EnemyKind.Grunt || Kind == EnemyKind.Sniper ? 1 : Kind == EnemyKind.Turret ? 3 : 2);
             Color color = Kind == EnemyKind.Grunt ? Color.red :
                 Kind == EnemyKind.Shotgunner ? Color.yellow :
                 Kind == EnemyKind.Sniper ? new Color(.65f, .1f, 1f) : new Color(0f, .35f, 1f);
