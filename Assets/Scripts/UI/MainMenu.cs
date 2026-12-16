@@ -13,8 +13,8 @@ namespace Blinkstrike
         private static readonly Color Soft = new Color(0.6f, 0.75f, 1f);
 
         private Font _font;
-        private GameObject _main, _levels, _controls;
-
+        private GameObject _main, _levels;
+        private OptionsPanel options;
         private void Start()
         {
             Time.timeScale = 1f;
@@ -23,11 +23,12 @@ namespace Blinkstrike
             _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
             EnsureEventSystem();
+            options = gameObject.AddComponent<OptionsPanel>();
             BuildUi();
             Show(_main);
         }
 
-        private static void EnsureEventSystem()
+        internal static void EnsureEventSystem()
         {
             if (FindAnyObjectByType<EventSystem>() != null) return;
             var go = new GameObject("EventSystem");
@@ -39,32 +40,29 @@ namespace Blinkstrike
         // ---------- Construction ----------
         private void BuildUi()
         {
-            var canvasGo = new GameObject("MenuCanvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            var canvasGo = new GameObject("MenuCanvas", typeof(Canvas), typeof(GraphicRaycaster));
             var canvas = canvasGo.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            var scaler = canvasGo.GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.matchWidthOrHeight = 0.5f;
+            var root = StretchedDisplay.Layout(canvasGo);
 
             // Background
             var bg = new GameObject("Background", typeof(RectTransform), typeof(Image));
-            bg.transform.SetParent(canvasGo.transform, false);
+            bg.transform.SetParent(root, false);
             Stretch((RectTransform)bg.transform);
             bg.GetComponent<Image>().color = Bg;
             bg.GetComponent<Image>().raycastTarget = false;
 
             // Title (always visible)
-            Text(canvasGo.transform, "BLINKSTRIKE", 150, new Vector2(0, 340), new Vector2(1400, 200), TextAnchor.MiddleCenter, Accent);
-            Text(canvasGo.transform, "Minimalist first-person shooter", 38, new Vector2(0, 240), new Vector2(1400, 60), TextAnchor.MiddleCenter, Soft);
+            Text(root, "BLINKSTRIKE", 150, new Vector2(0, 340), new Vector2(1400, 200), TextAnchor.MiddleCenter, Accent);
+            Text(root, "Minimalist first-person shooter", 38, new Vector2(0, 240), new Vector2(1400, 60), TextAnchor.MiddleCenter, Soft);
 
-            _main = Panel(canvasGo.transform, "MainPanel");
-            _levels = Panel(canvasGo.transform, "LevelsPanel");
-            _controls = Panel(canvasGo.transform, "ControlsPanel");
+            _main = Panel(root, "MainPanel");
+            _levels = Panel(root, "LevelsPanel");
 
             BuildMain();
             BuildLevels();
-            BuildControls();
+
+
         }
 
         private void BuildMain()
@@ -74,7 +72,7 @@ namespace Blinkstrike
 
             Button(_main.transform, playLabel, new Vector2(0, 90), new Vector2(620, 90), () => GameProgress.Load(idx), GameProgress.Exists(idx));
             Button(_main.transform, "LEVEL SELECT", new Vector2(0, -20), new Vector2(620, 90), () => Show(_levels));
-            Button(_main.transform, "CONTROLS", new Vector2(0, -130), new Vector2(620, 90), () => Show(_controls));
+            Button(_main.transform, "SETTINGS", new Vector2(0, -130), new Vector2(620, 90), () => options.OpenSettings());
             Button(_main.transform, "QUIT", new Vector2(0, -240), new Vector2(620, 90), Quit);
         }
 
@@ -88,6 +86,8 @@ namespace Blinkstrike
                 bool exists = GameProgress.Exists(i);
                 bool unlocked = GameProgress.IsUnlocked(i);
                 string label = "LEVEL " + (i + 1) + (!exists ? "\nSOON" : !unlocked ? "\nLOCKED" : "");
+                if (unlocked && GameProgress.Best(i) > 0)
+                    label += $"\nBest {GameProgress.Best(i):0.00}s\nLast {GameProgress.Last(i):0.00}s";
                 float x = (i - 2) * 330f;
                 Button(_levels.transform, label, new Vector2(x, -20), new Vector2(300, 170), () => GameProgress.Load(level), exists && unlocked);
             }
@@ -95,22 +95,13 @@ namespace Blinkstrike
             Button(_levels.transform, "BACK", new Vector2(0, -230), new Vector2(420, 80), () => Show(_main));
         }
 
-        private void BuildControls()
-        {
-            Text(_controls.transform,
-                "WASD  -  move\nMouse  -  look\nSpace  -  jump\nShift  -  sprint\nLeft mouse  -  shoot\nR  -  restart level\nEsc  -  back to menu\n\nKill every enemy, then reach the glowing exit.",
-                44, new Vector2(0, 0), new Vector2(1300, 560), TextAnchor.MiddleCenter, Color.white);
-            Button(_controls.transform, "BACK", new Vector2(0, -330), new Vector2(420, 80), () => Show(_main));
-        }
-
         private void Show(GameObject panel)
         {
             _main.SetActive(panel == _main);
             _levels.SetActive(panel == _levels);
-            _controls.SetActive(panel == _controls);
         }
 
-        private static void Quit()
+        internal static void Quit()
         {
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
@@ -181,7 +172,7 @@ namespace Blinkstrike
             btn.interactable = interactable;
             if (onClick != null) btn.onClick.AddListener(onClick);
 
-            Text(go.transform, label, 40, Vector2.zero, size, TextAnchor.MiddleCenter,
+            Text(go.transform, label, size.y > 120 ? 32 : 40, Vector2.zero, size, TextAnchor.MiddleCenter,
                  interactable ? Color.white : new Color(1f, 1f, 1f, 0.3f));
             return btn;
         }

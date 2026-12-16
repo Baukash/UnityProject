@@ -107,8 +107,8 @@ MonoBehaviour:
   _dashDuration: 0.22
   _groundAcceleration: 70
   _airAcceleration: 18
-  _jumpHeight: 0.75
-  _gravity: -26
+  _jumpHeight: 1.35
+  _gravity: -33
   _coyoteTime: 0.1
   _jumpBuffer: 0.12
   _killY: -10

@@ -19,17 +19,20 @@ namespace Blinkstrike
         [SerializeField, Min(1)] private int _maxDashCharges = 3;
         [SerializeField, Min(1f)] private float _dashSpeed = 28f;
         [SerializeField, Min(0.01f)] private float _dashDuration = 0.22f;
+        [SerializeField, Min(1f)] private float _dashJumpMultiplier = 1.5f;
+        [SerializeField, Range(0f, 1f)] private float _dashExitFraction = .6f;
         private float _dashTimeRemaining;
         private Vector3 _dashDirection;
         public int DashCharges { get; private set; }
         public int MaxDashCharges => _maxDashCharges;
-        [Tooltip("Higher = snappier start/stop, no sliding.")]
+        [Header("Momentum")]
+        [SerializeField, Min(1f)] private float _coastDeceleration = 50f;
         [SerializeField] private float _groundAcceleration = 70f;
         [SerializeField] private float _airAcceleration = 18f;
 
         [Header("Jump")]
-        [SerializeField] private float _jumpHeight = 1.15f;
-        [SerializeField] private float _gravity = -26f;
+        [SerializeField] private float _jumpHeight = 1.35f;
+        [SerializeField] private float _gravity = -33f;
         [Tooltip("Jump still works this long after leaving a ledge.")]
         [SerializeField] private float _coyoteTime = 0.1f;
         [Tooltip("A jump pressed slightly before landing is remembered.")]
@@ -53,6 +56,11 @@ namespace Blinkstrike
         private float _pitch;
         private float _recoil;
         private float _deathRoll;
+        private Camera view;
+        private float landingTime, landingStrength, blinkTime;
+        private float baseFov, slide, slideReady, bobPhase, lean, rush, drop;
+        private Vector3 slideHeading;
+        private AudioSource movementSound;
 
         public bool ControlEnabled { get; private set; } = true;
         public Health Health { get; private set; }
@@ -81,6 +89,11 @@ namespace Blinkstrike
                 return;
             }
 
+            view = cam;
+            baseFov = cam.fieldOfView;
+            StretchedDisplay.Attach(cam);
+            movementSound = gameObject.AddComponent<AudioSource>();
+            movementSound.playOnAwake = false;
             _cameraPivot = cam.transform;
             _pivotRestLocalPosition = _cameraPivot.localPosition;
             _spawnPosition = transform.position;
@@ -101,16 +114,18 @@ namespace Blinkstrike
 
         private void OnApplicationFocus(bool hasFocus)
         {
-            if (hasFocus) LockCursor();
+            if (hasFocus && !GameManager.Paused) LockCursor();
         }
 
         private void Update()
         {
+            if (GameManager.Paused) return;
             float dt = Time.deltaTime;
             RelockCursorOnClick();
             HandleLook(dt);
             HandleMovement(dt);
             RespawnIfOutOfBounds();
+            if (ControlEnabled && !IsDead) MotionFeedback(dt);
         }
 
         public void SetControl(bool enabledControl)
@@ -143,7 +158,7 @@ namespace Blinkstrike
         {
             if (ControlEnabled)
             {
-                Vector2 look = _input.Look * _mouseSensitivity;
+                Vector2 look = _input.Look * _mouseSensitivity * Controls.Sensitivity;
                 transform.Rotate(0f, look.x, 0f, Space.Self);
                 _pitch = Mathf.Clamp(_pitch - look.y, -_maxPitch, _maxPitch);
             }
@@ -159,6 +174,9 @@ namespace Blinkstrike
             else if (_input.DashPressed && DashCharges > 0 && _dashTimeRemaining <= 0 && dt > 0)
             {
                 DashCharges--;
+                slide = 0;
+                movementSound.PlayOneShot(ProceduralSfx.Wind);
+                rush = 1;
                 // Capture one of eight horizontal directions when Shift is pressed.
                 Vector2 dashInput = _input.Move;
                 if (dashInput.sqrMagnitude < 0.01f) dashInput = Vector2.up;
@@ -171,6 +189,14 @@ namespace Blinkstrike
                 _jumpBufferTimer = 0;
                 _coyoteTimer = 0;
             }
+            // A jump cancels the active dash, including on its first frame.
+            bool dashJump = _dashTimeRemaining > 0 && _input.JumpPressed;
+            if (dashJump)
+            {
+                _dashTimeRemaining = 0;
+                _horizontalVelocity = _dashDirection * (_walkSpeed * _dashJumpMultiplier);
+                rush = 1f;
+            }
             if (_dashTimeRemaining > 0)
             {
                 float dashDt = Mathf.Min(dt, _dashTimeRemaining);
@@ -179,6 +205,7 @@ namespace Blinkstrike
                 // Short controller moves preserve collisions even during a slow frame.
                 int steps = Mathf.Max(1, Mathf.CeilToInt(distance / .25f));
                 Vector3 step = _dashDirection * (distance / steps);
+                bool blockedDash = false;
                 for (int i = 0; i < steps; i++)
                 {
                     CollisionFlags dashFlags = _controller.Move(step);
@@ -187,10 +214,13 @@ namespace Blinkstrike
                         (_dashDirection.y < -0.05f && (dashFlags & CollisionFlags.Below) != 0);
                     if (blocked)
                     {
+                        blockedDash = true;
                         _dashTimeRemaining = 0;
                         break;
                     }
                 }
+                if (_dashTimeRemaining <= 0 && !blockedDash)
+                    _horizontalVelocity = _dashDirection * Mathf.Min(_dashSpeed * _dashExitFraction, _walkSpeed * _dashJumpMultiplier);
                 return;
             }
             Vector2 moveInput = ControlEnabled ? _input.Move : Vector2.zero;
@@ -199,11 +229,26 @@ namespace Blinkstrike
             if (wish.sqrMagnitude > 1f) wish.Normalize();
 
 
-            Vector3 targetVelocity = wish * _walkSpeed;
+            bool slow = Controls.Down(Command.Walk);
+            Vector3 targetVelocity = wish * _walkSpeed * (slow ? .38f : 1f);
 
             bool grounded = _controller.isGrounded;
-            float acceleration = grounded ? _groundAcceleration : _airAcceleration;
-            _horizontalVelocity = Vector3.MoveTowards(_horizontalVelocity, targetVelocity, acceleration * dt);
+            if (grounded && ControlEnabled && !_input.JumpPressed && !slow && wish.sqrMagnitude > .1f &&
+                Controls.Down(Command.Slide, true) && Time.time >= slideReady)
+            {
+                slide = .62f;
+                slideReady = Time.time + 1.05f;
+                slideHeading = wish.normalized;
+                movementSound.PlayOneShot(ProceduralSfx.Skid);
+            }
+            if (!ControlEnabled || slow || _input.JumpPressed || !grounded) slide = 0;
+            if (slide > 0)
+            {
+                slide = Mathf.Max(0, slide - dt);
+                if (wish.sqrMagnitude > .1f)
+                    slideHeading = Vector3.RotateTowards(slideHeading, wish.normalized, dt * 1.9f, 0);
+                _horizontalVelocity = slideHeading * Mathf.Lerp(_walkSpeed * .65f, _walkSpeed * 1.48f, slide / .62f);
+            }
 
             if (grounded)
             {
@@ -218,24 +263,112 @@ namespace Blinkstrike
             if (ControlEnabled && _input.JumpPressed) _jumpBufferTimer = _jumpBuffer;
             else _jumpBufferTimer -= dt;
 
-            if (_jumpBufferTimer > 0f && _coyoteTimer > 0f)
+            bool jumping = dashJump || (_jumpBufferTimer > 0f && _coyoteTimer > 0f);
+            if (jumping)
             {
+                slide = 0;
                 _verticalVelocity = Mathf.Sqrt(_jumpHeight * -2f * _gravity);
                 _jumpBufferTimer = 0f;
                 _coyoteTimer = 0f;
             }
 
-            _verticalVelocity += _gravity * dt;
+            if (slide <= 0 && !dashJump)
+            {
+                if ((grounded && !jumping) || slow || !ControlEnabled)
+                {
+                    float rate = slow ? _groundAcceleration * 1.6f :
+                        wish.sqrMagnitude > .01f ? _groundAcceleration : _coastDeceleration;
+                    _horizontalVelocity = Vector3.MoveTowards(_horizontalVelocity, targetVelocity, rate * dt);
+                }
+                else if (wish.sqrMagnitude > .01f)
+                {
+                    // Keep takeoff speed when steering forward. Opposite input can brake.
+                    float speed = Mathf.Max(_walkSpeed, _horizontalVelocity.magnitude);
+                    _horizontalVelocity = Vector3.MoveTowards(_horizontalVelocity, wish * speed, _airAcceleration * dt);
+                }
+            }
 
-            Vector3 velocity = _horizontalVelocity + Vector3.up * _verticalVelocity;
+            float gravity = _gravity * (_verticalVelocity < 0 ? 1.38f : 1f);
+            float averageY = _verticalVelocity + gravity * dt * .5f;
+            _verticalVelocity += gravity * dt;
+
+            Vector3 velocity = _horizontalVelocity + Vector3.up * averageY;
             CollisionFlags flags = _controller.Move(velocity * dt);
 
+            if (!grounded && (flags & CollisionFlags.Below) != 0 && _verticalVelocity < -6f)
+            {
+                landingTime = .24f;
+                landingStrength = Mathf.Clamp01(-_verticalVelocity / 11f);
+                movementSound.PlayOneShot(ProceduralSfx.Landing, landingStrength * .72f);
+            }
+            if ((flags & CollisionFlags.Sides) != 0 && slide > 0) { slide = 0; _horizontalVelocity = Vector3.zero; }
             if ((flags & CollisionFlags.Above) != 0 && _verticalVelocity > 0f) _verticalVelocity = 0f;
+        }
+
+        private void OnControllerColliderHit(ControllerColliderHit hit)
+        {
+            // Remove only the part of momentum pushing into a wall.
+            if (Mathf.Abs(hit.normal.y) > .2f) return;
+            Vector3 normal = Vector3.ProjectOnPlane(hit.normal, Vector3.up).normalized;
+            float inward = Vector3.Dot(_horizontalVelocity, normal);
+            if (inward < 0) _horizontalVelocity -= normal * inward;
+        }
+
+        private void MotionFeedback(float dt)
+        {
+            float strength = Controls.Motion;
+            bool sliding = slide > 0;
+            Vector3 planar = Vector3.ProjectOnPlane(_controller.velocity, Vector3.up);
+            float pace = _controller.isGrounded && !sliding ? Mathf.Clamp01(planar.magnitude / _walkSpeed) : 0;
+            landingTime = Mathf.Max(0, landingTime - dt);
+            blinkTime = Mathf.Max(0, blinkTime - dt);
+            float impact = Mathf.Sin(Mathf.PI * landingTime / .24f) * landingStrength * .13f;
+            bobPhase += dt * 15 * pace;
+            rush = Mathf.MoveTowards(rush, 0, dt * 2.8f);
+            float smooth = 1 - Mathf.Exp(-17 * dt);
+            drop = Mathf.Lerp(drop, sliding ? .52f : 0, smooth);
+            lean = Mathf.Lerp(lean, sliding ? -3.5f : -Vector3.Dot(transform.right, _dashDirection) * 4 * rush, smooth);
+            view.fieldOfView = Mathf.Lerp(view.fieldOfView, baseFov + strength * (blinkTime * 68 + rush * 14 + (sliding ? 7 : 0)), smooth);
+            _cameraPivot.localPosition = _pivotRestLocalPosition + Vector3.up * ((Mathf.Sin(bobPhase) * pace * .058f - impact) * strength - drop);
+            _cameraPivot.localRotation *= Quaternion.Euler(0, 0, (lean + Mathf.Sin(bobPhase * .5f) * pace * .82f) * strength);
+        }
+
+        private void OnGUI()
+        {
+            if (Event.current.type != EventType.Repaint || GameManager.Paused || !ControlEnabled) return;
+            if (blinkTime > 0)
+            {
+                Color previous = GUI.color;
+                GUI.color = new Color(.12f, .88f, 1f, blinkTime * 1.15f * Controls.Motion);
+                GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+                GUI.color = previous;
+            }
+            float amount = Mathf.Max(Mathf.Max(rush, slide * .85f), blinkTime * 4) * Controls.Motion;
+            if (amount < .01f) return;
+            Matrix4x4 old = GUI.matrix;
+            Color tint = GUI.color;
+            Vector2 center = new Vector2(Screen.width, Screen.height) * .5f;
+            for (int i = 0; i < 32; i++)
+            {
+                float a = i * 2.39996f;
+                Vector2 d = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                float edge = 1 / Mathf.Max(Mathf.Abs(d.x)/center.x, Mathf.Abs(d.y)/center.y);
+                float t = Mathf.Repeat(Time.time * 3.7f + i * .618f, 1);
+                GUI.color = new Color(.68f,.9f,1,amount * .48f * Mathf.Sin(t * Mathf.PI));
+                GUIUtility.RotateAroundPivot(a * Mathf.Rad2Deg, center);
+                GUI.DrawTexture(new Rect(center.x + edge * (.59f + .41f*t),center.y,edge * (.07f + .12f*t),Mathf.Max(1, Screen.height/650f)),Texture2D.whiteTexture);
+                GUI.matrix = old;
+            }
+            GUI.color = tint;
         }
 
         public void TeleportTo(Vector3 position)
         {
+            blinkTime = .24f;
+            landingTime = 0;
+            movementSound.PlayOneShot(ProceduralSfx.Blink);
             _dashTimeRemaining = 0;
+            slide = 0;
             _controller.enabled = false;
             transform.position = position;
             _controller.enabled = true;
@@ -250,6 +383,7 @@ namespace Blinkstrike
             if (!outside) return;
 
             _dashTimeRemaining = 0;
+            slide = 0;
             _controller.enabled = false;
             transform.SetPositionAndRotation(_spawnPosition, _spawnRotation);
             _controller.enabled = true;
@@ -281,5 +415,3 @@ namespace Blinkstrike
         }
     }
 }
-
-

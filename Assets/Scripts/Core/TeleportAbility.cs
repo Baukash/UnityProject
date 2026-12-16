@@ -7,22 +7,22 @@ namespace Blinkstrike
     [RequireComponent(typeof(PlayerController))]
     public class TeleportAbility : MonoBehaviour
     {
-        private InputAction _action;
+
         private PlayerController _player;
         private bool _hasPoint;
         private Vector3 _point;
         private GameObject _marker;
         private Material _mat;
-        private GUIStyle _style;
+        public bool HasPoint => _hasPoint;
 
         private void Awake()
         {
             _player = GetComponent<PlayerController>();
-            _action = new InputAction("Teleport", InputActionType.Button, "<Keyboard>/q");
+
         }
 
-        private void OnEnable() { _action.Enable(); }
-        private void OnDisable() { _action.Disable(); }
+
+
 
         private void Start()
         {
@@ -33,7 +33,7 @@ namespace Blinkstrike
         private void OnDestroy()
         {
             if (GameManager.Instance != null) GameManager.Instance.EnemyKilled -= OnEnemyKilled;
-            _action.Dispose();
+
             if (_marker != null) Destroy(_marker);
             if (_mat != null) Destroy(_mat);
         }
@@ -48,9 +48,12 @@ namespace Blinkstrike
 
         private void Update()
         {
-            if (!_action.WasPressedThisFrame()) return;
+
+            if (GameManager.Paused || !Controls.Down(Command.Teleport, true)) return;
             if (!_hasPoint || !_player.ControlEnabled || !GameManager.IsPlaying) return;
             _player.TeleportTo(_point + Vector3.up * 0.05f);
+            _hasPoint = false;
+            _marker.SetActive(false);
         }
 
         // Find the floor under the death position (ignores enemies and the player)
@@ -107,15 +110,5 @@ namespace Blinkstrike
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
-        private void OnGUI()
-        {
-            if (!GameManager.IsPlaying) return;
-            if (_style == null)
-                _style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.LowerRight, fontStyle = FontStyle.Bold };
-            _style.fontSize = Mathf.RoundToInt(Screen.height * 0.028f);
-            _style.normal.textColor = _hasPoint ? Color.cyan : new Color(1f, 1f, 1f, 0.45f);
-            string text = _hasPoint ? "Q  TELEPORT  READY" : "Q  TELEPORT  -  kill an enemy to mark a point";
-            GUI.Label(new Rect(0f, 0f, Screen.width - 30f, Screen.height - 110f), text, _style);
-        }
     }
 }

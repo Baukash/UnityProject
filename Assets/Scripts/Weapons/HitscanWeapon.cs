@@ -61,7 +61,7 @@ namespace Blinkstrike
             }
 
             // No shooting after death, after the level ended, or while control is disabled.
-            if (!_player.ControlEnabled || !GameManager.IsPlaying) return;
+            if (GameManager.Paused || !_player.ControlEnabled || !GameManager.IsPlaying) return;
 
             if (_input.FireHeld && Time.time >= _nextFireTime) Fire();
         }

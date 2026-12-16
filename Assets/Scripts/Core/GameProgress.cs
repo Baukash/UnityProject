@@ -40,21 +40,31 @@ namespace Blinkstrike
             return 0;
         }
 
-        public static void CompleteCurrent()
+        public static float Best(int i) => PlayerPrefs.GetFloat("Blinkstrike.BestTime." + Levels[i], 0);
+        public static float Last(int i) => PlayerPrefs.GetFloat("Blinkstrike.LastTime." + Levels[i], 0);
+
+        public static void CompleteCurrent(float elapsed)
         {
             int i = CurrentIndex();
             if (i < 0) return;
+            PlayerPrefs.SetFloat("Blinkstrike.LastTime." + Levels[i], elapsed);
+            if (Best(i) <= 0 || elapsed < Best(i)) PlayerPrefs.SetFloat("Blinkstrike.BestTime." + Levels[i], elapsed);
             int want = Mathf.Min(Levels.Length, i + 2);
             if (want > PlayerPrefs.GetInt(Key, 1))
             {
                 PlayerPrefs.SetInt(Key, want);
-                PlayerPrefs.Save();
             }
+            PlayerPrefs.Save();
         }
 
         public static void ResetProgress()
         {
             PlayerPrefs.DeleteKey(Key);
+            foreach (string level in Levels)
+            {
+                PlayerPrefs.DeleteKey("Blinkstrike.LastTime." + level);
+                PlayerPrefs.DeleteKey("Blinkstrike.BestTime." + level);
+            }
             PlayerPrefs.Save();
         }
 

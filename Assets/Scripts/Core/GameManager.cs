@@ -7,6 +7,7 @@ namespace Blinkstrike
 {
     public enum GameState { Playing, Won, Lost }
 
+    [DefaultExecutionOrder(-80)]
     public class GameManager : MonoBehaviour
     {
         [Tooltip("If on, the level is won as soon as the last enemy dies. Turn off when the level should end at an Exit Zone.")]
@@ -24,7 +25,8 @@ namespace Blinkstrike
         public event Action EnemyCountChanged;
         public event Action<Vector3> EnemyKilled;
 
-        private InputAction _restart, _next, _menu;
+        private OptionsPanel options;
+        public static bool Paused => Instance != null && Instance.options != null && Instance.options.Visible;
         private PlayerController _player;
         private bool _restarting;
 
@@ -35,20 +37,13 @@ namespace Blinkstrike
             // Other levels must not be touched.
             if (GameObject.Find("Arena") != null) gameObject.AddComponent<ArenaUpgrade>();
             Time.timeScale = 1f;
-            _restart = new InputAction("Restart", InputActionType.Button, "<Keyboard>/r");
-            _next = new InputAction("NextLevel", InputActionType.Button, "<Keyboard>/n");
-            _menu = new InputAction("Menu", InputActionType.Button, "<Keyboard>/escape");
+            options = gameObject.AddComponent<OptionsPanel>();
         }
-
-        private void OnEnable() { _restart.Enable(); _next.Enable(); _menu.Enable(); }
-
-        private void OnDisable() { _restart.Disable(); _next.Disable(); _menu.Disable(); }
 
         private void OnDestroy()
         {
-            _restart.Dispose();
-            _next.Dispose();
-            _menu.Dispose();
+            Time.timeScale = 1;
+            AudioListener.pause = false;
             if (Instance == this) Instance = null;
         }
 
@@ -71,9 +66,15 @@ namespace Blinkstrike
 
         private void Update()
         {
-            if (_restart.WasPressedThisFrame()) Restart();
-            if (_menu.WasPressedThisFrame()) BackToMenu();
-            if (_next.WasPressedThisFrame() && State == GameState.Won) LoadNext();
+            if (Paused) return;
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                if (State == GameState.Playing) options.OpenPause(this);
+                else BackToMenu();
+                return;
+            }
+            if (Controls.Down(Command.Restart, true)) Restart();
+            if (Controls.Down(Command.Next, true) && State == GameState.Won) LoadNext();
             if (State == GameState.Playing) ElapsedTime += Time.deltaTime;
         }
 
@@ -111,7 +112,7 @@ namespace Blinkstrike
 
         public void ReachExit()
         {
-            if (State == GameState.Playing && EnemiesAlive == 0) SetState(GameState.Won);
+            if (!Paused && State == GameState.Playing && EnemiesAlive == 0) SetState(GameState.Won);
         }
 
         private void OnPlayerDied(Health health)
@@ -124,7 +125,7 @@ namespace Blinkstrike
             State = newState;
             if (newState == GameState.Won)
             {
-                GameProgress.CompleteCurrent();   // unlock the next level
+                GameProgress.CompleteCurrent(ElapsedTime);   // unlock the next level
                 if (_player != null) _player.SetControl(false);
             }
             StateChanged?.Invoke(newState);

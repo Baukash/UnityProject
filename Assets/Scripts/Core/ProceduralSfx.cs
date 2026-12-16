@@ -9,6 +9,17 @@ namespace Blinkstrike
 
         private static AudioClip _shot, _hit, _kill, _beep, _enemyShot, _playerDeath;
 
+        private static AudioClip wind, skid, blink, landing;
+        public static AudioClip Blink => Get(ref blink, "blink", .35f,
+            t => (.34f * Mathf.Sin(6.283f * (170 + 1350*t)*t) + Noise() * .13f)
+                * Mathf.Sin(Mathf.PI*t/.35f) * Mathf.Exp(-5*t));
+        public static AudioClip Landing => Get(ref landing, "landing", .18f,
+            t => (.48f * Mathf.Sin(6.283f * (108 - 230*t)*t) + Noise() * .12f) * Mathf.Exp(-23*t));
+        public static AudioClip Wind => Get(ref wind, "dash wind", .32f,
+            t => (Noise() * .32f + .23f * Mathf.Sin(6.283f * (280 - 380*t)*t)) * Mathf.Sin(Mathf.PI*t/.32f) * Mathf.Exp(-4*t));
+        public static AudioClip Skid => Get(ref skid, "slide friction", .62f,
+            t => Noise() * (.16f + .06f * Mathf.Sin(93*t)) * Mathf.Sin(Mathf.PI*t/.62f));
+
         public static AudioClip Shot => Get(ref _shot, "sfx_shot", 0.14f,
             t => (Noise() * 0.6f + Mathf.Sin(2f * Mathf.PI * 140f * t) * 0.5f) * Mathf.Exp(-t * 35f));
 

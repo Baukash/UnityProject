@@ -11,7 +11,8 @@ namespace Blinkstrike
 
         private GameManager _game;
         private PlayerController _player;
-        private Text _dashText;
+        private Text _dashText, _teleportText;
+        private TeleportAbility _teleport;
         private Font _font;
         private Text _timerText;
         private Text _enemiesText;
@@ -68,8 +69,13 @@ namespace Blinkstrike
         {
             if (_player != null && _dashText != null)
             {
-                _dashText.text = $"SHIFT  DASH  {_player.DashCharges}/{_player.MaxDashCharges}";
+                _dashText.text = $"{Controls.Label(Command.Dash)}  DASH  {_player.DashCharges}/{_player.MaxDashCharges}";
                 _dashText.color = _player.DashCharges > 0 ? Color.cyan : Color.gray;
+            }
+            if (_teleport != null)
+            {
+                _teleportText.text = Controls.Label(Command.Teleport) + (_teleport.HasPoint ? "  TELEPORT READY" : "  TELEPORT  /  NO TARGET");
+                _teleportText.color = _teleport.HasPoint ? Color.cyan : Color.gray;
             }
             if (_snipers == null) return;
             int row = 0;
@@ -107,7 +113,7 @@ namespace Blinkstrike
                     _overlay.color = new Color(0.8f, 0.05f, 0.05f, 0.3f);
                     _messageText.text = "YOU DIED";
                     _messageText.color = new Color(1f, 0.3f, 0.3f);
-                    _subText.text = "R: restart   |   Esc: menu";
+                    _subText.text = Controls.Label(Command.Restart) + "  restart   |   Esc  menu";
                     break;
 
                 case GameState.Won:
@@ -115,7 +121,7 @@ namespace Blinkstrike
                     _messageText.text = "LEVEL CLEAR";
                     _messageText.color = new Color(0.4f, 0.8f, 1f);
                     bool hasNext = GameProgress.HasNext(GameProgress.CurrentIndex());
-_subText.text = "Time " + FormatTime(_game.ElapsedTime) + "\n" + (hasNext ? "N: next level   |   " : "") + "R: replay   |   Esc: menu";
+_subText.text = "Time " + FormatTime(_game.ElapsedTime) + "\n" + (hasNext ? Controls.Label(Command.Next) + "  next level   |   " : "") + Controls.Label(Command.Restart) + "  replay   |   Esc  menu";
                     break;
             }
         }
@@ -131,15 +137,14 @@ _subText.text = "Time " + FormatTime(_game.ElapsedTime) + "\n" + (hasNext ? "N: 
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 10;
 
-            var scaler = canvasObject.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920f, 1080f);
-            scaler.matchWidthOrHeight = 0.5f;
-
-            var root = canvasObject.GetComponent<RectTransform>();
+            var root = StretchedDisplay.Layout(canvasObject);
 
             _dashText = CreateText("DashCharges", root, "SHIFT  DASH  3/3", 30, TextAnchor.MiddleRight,
                 new Vector2(1, 0), new Vector2(1, 0), new Vector2(-35, 30), new Vector2(460, 55));
+
+            _teleport = FindAnyObjectByType<TeleportAbility>();
+            _teleportText = CreateText("Teleport", root, "", 28, TextAnchor.MiddleRight,
+                new Vector2(1, 0), new Vector2(1, 0), new Vector2(-35, 90), new Vector2(680, 50));
 
             _overlay = CreateImage("Overlay", root, Color.clear);
             Stretch(_overlay.rectTransform);
@@ -270,5 +275,3 @@ _subText.text = "Time " + FormatTime(_game.ElapsedTime) + "\n" + (hasNext ? "N: 
         }
     }
 }
-
-

@@ -45,10 +45,10 @@ namespace Blinkstrike
             laser.startColor = laser.endColor = Color.red;
             laser.startWidth = laser.endWidth = .045f;
             laser.enabled = false;
-            if (Kind == EnemyKind.Grunt)
+            if (Kind == EnemyKind.Grunt || Kind == EnemyKind.Shotgunner)
             {
                 agent = gameObject.AddComponent<NavMeshAgent>();
-                agent.radius = .4f; agent.height = 1.8f; agent.speed = 3.2f;
+                agent.radius = .4f; agent.height = 1.8f; agent.speed = Kind == EnemyKind.Shotgunner ? 2.4f : 3.2f;
                 agent.angularSpeed = 360; agent.acceleration = 16;
                 if (NavMesh.SamplePosition(transform.position, out var hit, 3, NavMesh.AllAreas)) agent.Warp(hit.position);
             }
@@ -65,6 +65,7 @@ namespace Blinkstrike
         }
         void Update()
         {
+            if (GameManager.Paused) return;
             if (Health.IsDead || player == null) return;
             if (!GameManager.IsPlaying) { laser.enabled = false; if (agent != null && agent.isOnNavMesh) agent.isStopped = true; return; }
             Vector3 eye = transform.position + Vector3.up * 1.5f;
@@ -73,9 +74,12 @@ namespace Blinkstrike
             bool visible = delta.magnitude <= range && RayUtil.Cast(eye, delta.normalized, delta.magnitude + .3f, transform, out var hit) && hit.collider.GetComponentInParent<PlayerController>() != null;
             if (agent != null && agent.isOnNavMesh)
             {
-                agent.isStopped = visible && delta.magnitude < 11;
-                agent.stoppingDistance = visible ? 8 : .5f;
-                agent.SetDestination(player.transform.position);
+                bool closeRange = Kind == EnemyKind.Shotgunner;
+                agent.isStopped = closeRange
+                    ? delta.sqrMagnitude > 24f * 24f || (visible && delta.magnitude < 3.5f)
+                    : visible && delta.magnitude < 11;
+                agent.stoppingDistance = visible ? (closeRange ? 3f : 8f) : .5f;
+                if (!agent.isStopped) agent.SetDestination(player.transform.position);
             }
             if (visible)
             {
@@ -101,7 +105,8 @@ namespace Blinkstrike
                 for (int i = 0; i < pellets; i++)
                 {
                     Vector3 direction = Quaternion.Euler(pellets > 1 ? Random.Range(-3f, 3f) : 0, (i - (pellets - 1) * .5f) * 4, 0) * delta.normalized;
-                    EnemyBullet.Spawn(eye, direction * (pellets > 1 ? 22 : 15), transform, _laserMaterial);
+                    EnemyBullet.Spawn(eye, direction * (pellets > 1 ? 22 : 15), transform, _laserMaterial,
+                        player.CameraTransform, pellets > 1);
                 }
                 cooldown = Kind == EnemyKind.Turret ? .38f : Kind == EnemyKind.Shotgunner ? 1.5f : .85f;
             }
@@ -112,18 +117,80 @@ namespace Blinkstrike
     {
         Vector3 velocity;
         Transform owner;
+        Transform viewer;
+        LineRenderer trail;
+        Vector3 tailOffset;
+        static readonly Vector3[] Ring = MakeRing();
+
+        static Vector3[] MakeRing()
+        {
+            var points = new Vector3[24];
+            for (int i = 0; i < points.Length; i++)
+            {
+                float a = i * 2f * Mathf.PI / points.Length;
+                points[i] = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0) * .57f;
+            }
+            return points;
+        }
+
         float life;
-        public static void Spawn(Vector3 point, Vector3 speed, Transform source, Material material)
+        public static void Spawn(Vector3 point, Vector3 speed, Transform source, Material material,
+            Transform viewer, bool pellet)
         {
             var go = new GameObject("Enemy projectile");
             go.transform.position = point;
             var b = go.AddComponent<EnemyBullet>(); b.velocity = speed; b.owner = source;
-            var trail = go.AddComponent<LineRenderer>(); trail.sharedMaterial = material;
-            trail.positionCount = 2; trail.startWidth = trail.endWidth = .1f;
-            trail.SetPosition(0, point); trail.SetPosition(1, point - speed.normalized * .45f);
+            b.viewer = viewer;
+            float diameter = pellet ? .14f : .23f;
+            var core = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            core.name = "Bright core";
+            // The sphere is visual only. The original ray test handles all hits.
+            var collider = core.GetComponent<Collider>();
+            collider.enabled = false;
+            Destroy(collider);
+            core.transform.SetParent(go.transform, false);
+            core.transform.localScale = Vector3.one * diameter;
+            var mesh = core.GetComponent<MeshRenderer>();
+            mesh.sharedMaterial = material;
+            mesh.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            var tint = new MaterialPropertyBlock();
+            tint.SetColor("_BaseColor", new Color(2f, 1.8f, .72f));
+            mesh.SetPropertyBlock(tint);
+
+            var rim = new GameObject("Orange rim").AddComponent<LineRenderer>();
+            rim.transform.SetParent(go.transform, false);
+            rim.transform.localScale = Vector3.one * diameter;
+            rim.sharedMaterial = material;
+            rim.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            rim.useWorldSpace = false;
+            rim.loop = true;
+            rim.positionCount = Ring.Length;
+            rim.SetPositions(Ring);
+            rim.startWidth = rim.endWidth = diameter * .19f;
+            tint.SetColor("_BaseColor", new Color(1f, .32f, .035f));
+            rim.SetPropertyBlock(tint);
+
+            b.trail = go.AddComponent<LineRenderer>();
+            b.trail.sharedMaterial = material;
+            b.trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            b.trail.positionCount = 2;
+            b.trail.startWidth = diameter * .65f;
+            b.trail.endWidth = .012f;
+            b.tailOffset = speed.normalized * (pellet ? .4f : .72f);
+            b.UpdateVisual();
+        }
+
+        void UpdateVisual()
+        {
+            Vector3 point = transform.position;
+            if (viewer && (viewer.position - point).sqrMagnitude > .0001f)
+                transform.LookAt(viewer);
+            trail.SetPosition(0, point);
+            trail.SetPosition(1, point - tailOffset);
         }
         void Update()
         {
+            if (GameManager.Paused) return;
             if (!GameManager.IsPlaying) { Destroy(gameObject); return; }
             Vector3 step = velocity * Time.deltaTime;
             if (RayUtil.Cast(transform.position, step.normalized, step.magnitude, owner, out var hit))
@@ -133,12 +200,8 @@ namespace Blinkstrike
                 Destroy(gameObject); return;
             }
             transform.position += step;
-            var line = GetComponent<LineRenderer>();
-            line.SetPosition(0, transform.position); line.SetPosition(1, transform.position - velocity.normalized * .45f);
+            UpdateVisual();
             life += Time.deltaTime; if (life > 5) Destroy(gameObject);
         }
     }
 }
-
-
-
