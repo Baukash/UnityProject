@@ -7,10 +7,13 @@ namespace Blinkstrike
     public class Grunt : MonoBehaviour
     {
         public EnemyKind Kind;
+        [Tooltip("Не ходит: стоит на месте и стреляет, если видит игрока")]
+        public bool Stationary;
         [SerializeField] Material _laserMaterial;
         public Health Health { get; private set; }
         PlayerController player;
         NavMeshAgent agent;
+        Animator animator;
         LineRenderer laser;
         float cooldown, charge;
         public const float SniperAimDuration = 1.6f;
@@ -23,19 +26,46 @@ namespace Blinkstrike
         {
             // Configure after all Awake calls, so Health initialization cannot reset this.
             Health.SetMax(Kind == EnemyKind.Grunt || Kind == EnemyKind.Sniper ? 1 : Kind == EnemyKind.Turret ? 3 : 2);
-            Color color = Kind == EnemyKind.Grunt ? Color.red :
-                Kind == EnemyKind.Shotgunner ? Color.yellow :
+            Color color = Kind == EnemyKind.Grunt ? new Color(.91f, .2f, .17f) :
+                Kind == EnemyKind.Shotgunner ? new Color(1f, .78f, .1f) :
                 Kind == EnemyKind.Sniper ? new Color(.65f, .1f, 1f) : new Color(0f, .35f, 1f);
-            Transform body = transform.Find("Body");
-            if (body != null)
+            Transform model = transform.Find("Model");
+            animator = model != null ? model.GetComponent<Animator>() : null;
+            var capsule = GetComponent<CapsuleCollider>();
+            if (Kind == EnemyKind.Turret)
             {
-                foreach (var renderer in body.GetComponentsInChildren<Renderer>())
+                if (model != null) model.gameObject.SetActive(false);
+                Transform turretModel = transform.Find("TurretModel");
+                if (turretModel != null)
                 {
-                    var properties = new MaterialPropertyBlock();
-                    renderer.GetPropertyBlock(properties);
-                    properties.SetColor("_BaseColor", color);
-                    properties.SetColor("_Color", color);
-                    renderer.SetPropertyBlock(properties);
+                    turretModel.gameObject.SetActive(true);
+                    Tint(turretModel, color);
+                }
+                else
+                {
+                    // запасной вариант: старая капсула
+                    foreach (var n in new[] { "Body", "Gun" })
+                    {
+                        var t = transform.Find(n);
+                        if (t != null) t.gameObject.SetActive(true);
+                    }
+                    Tint(transform.Find("Body"), color);
+                }
+                animator = null;
+            }
+            else if (model != null)
+            {
+                // все красные, различаются формой и размером
+                Vector3 s = Kind == EnemyKind.Shotgunner ? new Vector3(1.3f, .95f, 1.3f)
+                          : Kind == EnemyKind.Sniper ? new Vector3(.85f, 1.25f, .85f)
+                          : Vector3.one;
+                model.localScale = s;
+                Tint(model, color);
+                if (capsule != null)
+                {
+                    capsule.radius *= s.x;
+                    capsule.height *= s.y;
+                    capsule.center = new Vector3(capsule.center.x, capsule.height * .5f, capsule.center.z);
                 }
             }
             player = FindAnyObjectByType<PlayerController>();
@@ -45,7 +75,7 @@ namespace Blinkstrike
             laser.startColor = laser.endColor = Color.red;
             laser.startWidth = laser.endWidth = .045f;
             laser.enabled = false;
-            if (Kind == EnemyKind.Grunt || Kind == EnemyKind.Shotgunner)
+            if ((Kind == EnemyKind.Grunt || Kind == EnemyKind.Shotgunner) && !Stationary)
             {
                 agent = gameObject.AddComponent<NavMeshAgent>();
                 agent.radius = .4f; agent.height = 1.8f; agent.speed = Kind == EnemyKind.Shotgunner ? 2.4f : 3.2f;
@@ -55,8 +85,22 @@ namespace Blinkstrike
             Health.Died += Die;
             cooldown = 1;
         }
+        static void Tint(Transform root, Color c)
+        {
+            if (root == null) return;
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r.name.Contains("Rifle")) continue; // винтовка остаётся тёмной
+                var p = new MaterialPropertyBlock();
+                r.GetPropertyBlock(p);
+                p.SetColor("_BaseColor", c);
+                p.SetColor("_EmissionColor", c * .35f);
+                r.SetPropertyBlock(p);
+            }
+        }
         void Die(Health health)
         {
+            if (animator != null) animator.speed = 0;
             if (agent != null) agent.enabled = false;
             laser.enabled = false;
             foreach (var c in GetComponentsInChildren<Collider>()) c.enabled = false;
@@ -81,6 +125,10 @@ namespace Blinkstrike
                 agent.stoppingDistance = visible ? (closeRange ? 3f : 8f) : .5f;
                 if (!agent.isStopped) agent.SetDestination(player.transform.position);
             }
+            if (animator != null)
+                animator.speed = agent != null && agent.enabled
+                    ? Mathf.Clamp01(agent.velocity.magnitude / Mathf.Max(agent.speed, .01f))
+                    : 0f;
             if (visible)
             {
                 var flat = new Vector3(delta.x, 0, delta.z);

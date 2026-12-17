@@ -453,6 +453,8 @@ namespace Blinkstrike.EditorTools
             go.transform.localRotation = Quaternion.identity;
             go.transform.localScale = Vector3.one;
             foreach (var c in go.GetComponentsInChildren<UnityEngine.Collider>()) Object.DestroyImmediate(c);
+            foreach (var l in go.GetComponentsInChildren<Light>())
+                l.shadows = LightShadows.None;
             Paint(go, m);
             return go;
         }
