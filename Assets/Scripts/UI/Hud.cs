@@ -12,6 +12,8 @@ namespace Blinkstrike
         private GameManager _game;
         private PlayerController _player;
         private Text _dashText, _teleportText;
+        private Text _ammoText;
+        private HitscanWeapon _weapon;
         private TeleportAbility _teleport;
         private Font _font;
         private Text _timerText;
@@ -39,14 +41,15 @@ namespace Blinkstrike
                 _game.EnemyCountChanged += RefreshEnemies;
             }
 
-            HitscanWeapon weapon = FindAnyObjectByType<HitscanWeapon>();
-            if (weapon != null) weapon.EnemyHit += OnEnemyHit;
+            _weapon = FindAnyObjectByType<HitscanWeapon>();
+            if (_weapon != null) _weapon.EnemyHit += OnEnemyHit;
 
             RefreshEnemies();
         }
 
         private void OnDestroy()
         {
+            if (_weapon != null) _weapon.EnemyHit -= OnEnemyHit;
             if (_game != null)
             {
                 _game.StateChanged -= OnStateChanged;
@@ -67,6 +70,16 @@ namespace Blinkstrike
 
         private void LateUpdate()
         {
+            var slot = _weapon != null ? _weapon.CurrentSlot : null;
+            _ammoText.enabled = slot != null && slot.MagazineSize > 0 && GameManager.IsPlaying;
+            if (_ammoText.enabled)
+            {
+                float remaining = slot.ReloadUntil - Time.time;
+                _ammoText.text = remaining > 0
+                    ? $"{slot.Name}   RELOADING   {Mathf.CeilToInt(remaining * 10) / 10f:0.0}s"
+                    : $"{slot.Name}   {slot.Ammo} / {slot.MagazineSize}";
+                _ammoText.color = slot.Ammo <= 5 ? new Color(1f, .62f, .2f) : Color.white;
+            }
             if (_player != null && _dashText != null)
             {
                 _dashText.text = $"{Controls.Label(Command.Dash)}  DASH  {_player.DashCharges}/{_player.MaxDashCharges}";
@@ -138,6 +151,8 @@ _subText.text = "Time " + FormatTime(_game.ElapsedTime) + "\n" + (hasNext ? Cont
             canvas.sortingOrder = 10;
 
             var root = StretchedDisplay.Layout(canvasObject);
+            _ammoText = CreateText("Magazine", root, "", 34, TextAnchor.MiddleLeft,
+                Vector2.zero, Vector2.zero, new Vector2(35, 30), new Vector2(650, 55));
 
             _dashText = CreateText("DashCharges", root, "SHIFT  DASH  3/3", 30, TextAnchor.MiddleRight,
                 new Vector2(1, 0), new Vector2(1, 0), new Vector2(-35, 30), new Vector2(460, 55));

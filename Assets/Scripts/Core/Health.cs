@@ -8,7 +8,7 @@ namespace Blinkstrike
         [SerializeField, Min(1)] private int _maxHealth = 1;
 
         public int Max => _maxHealth;
-        public int Current { get; private set; }
+        public float Current { get; private set; }
         public bool IsDead { get; private set; }
 
         public event Action<Health> Damaged;
@@ -25,11 +25,13 @@ namespace Blinkstrike
             Current = _maxHealth;
         }
 
-        public void TakeDamage(int amount)
+        public void TakeDamage(float amount)
         {
             if (IsDead || amount <= 0) return;
 
-            Current = Mathf.Max(0, Current - amount);
+            // Repeated thirds can leave a tiny rounding residue after the last hit.
+            float remaining = Current - amount;
+            Current = remaining < 0.00001f ? 0f : remaining;
             Damaged?.Invoke(this);
 
             if (Current == 0)

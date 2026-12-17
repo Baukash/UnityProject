@@ -10,10 +10,13 @@ namespace Blinkstrike
         public string Name = "PISTOL";
         [Tooltip("С какого уровня открыто (0 = Level 1).")]
         public int UnlockLevel;
-        public int Damage = 1;
+        public float Damage = 1f;
         public float Range = 120f;
         [Tooltip("Секунд между выстрелами.")]
         public float FireInterval = .45f;
+        [Tooltip("Размер магазина. 0 — без перезарядки."), Min(0)]
+        public int MagazineSize;
+        [Min(0)] public float ReloadSeconds = 2f;
         [Tooltip("Конус разброса, градусы.")]
         public float Spread;
         public int Pellets = 1;
@@ -27,6 +30,33 @@ namespace Blinkstrike
         [NonSerialized] public Vector3 RestPosition;
         [NonSerialized] public Transform Muzzle;
         [NonSerialized] public Light Flash;
+
+        public int Ammo { get; private set; }
+        public float ReloadUntil { get; private set; }
+        private float nextShot;
+
+        public void InitializeAmmo()
+        {
+            Ammo = MagazineSize;
+            ReloadUntil = nextShot = 0f;
+        }
+
+        public void FinishReload(float now)
+        {
+            if (MagazineSize > 0 && Ammo == 0 && now >= ReloadUntil)
+            {
+                Ammo = MagazineSize;
+                ReloadUntil = 0f;
+            }
+        }
+
+        public bool TryShoot(float now)
+        {
+            if (now < nextShot || (MagazineSize > 0 && Ammo == 0)) return false;
+            nextShot = now + FireInterval;
+            if (MagazineSize > 0 && --Ammo == 0) ReloadUntil = now + ReloadSeconds;
+            return true;
+        }
     }
 
     public class HitscanWeapon : MonoBehaviour
@@ -36,10 +66,11 @@ namespace Blinkstrike
         {
             new WeaponSlot { Name = "PISTOL", UnlockLevel = 0, Damage = 2, Range = 120f, FireInterval = .45f,
                 Spread = .15f, Pellets = 1, CameraKick = .9f },
-            new WeaponSlot { Name = "SMG", UnlockLevel = 1, Damage = 1, Range = 45f, FireInterval = .08f,
+            new WeaponSlot { Name = "SMG", UnlockLevel = 1, Damage = 1f / 3f, Range = 45f, FireInterval = .14f,
+                MagazineSize = 20, ReloadSeconds = 2f,
                 Spread = 3.5f, Pellets = 1, CameraKick = .35f, Automatic = true,
                 PlaceholderScale = new Vector3(.10f, .13f, .45f) },
-            new WeaponSlot { Name = "SHOTGUN", UnlockLevel = 3, Damage = 1, Range = 18f, FireInterval = 1f,
+            new WeaponSlot { Name = "SHOTGUN", UnlockLevel = 3, Damage = 1, Range = 7f, FireInterval = 1.5f,
                 Spread = 6f, Pellets = 8, CameraKick = 2.2f,
                 PlaceholderScale = new Vector3(.14f, .14f, .75f) },
         };
@@ -52,15 +83,15 @@ namespace Blinkstrike
         [Header("Effects")]
         [SerializeField] private Material _tracerMaterial;
         [SerializeField] private Material _impactMaterial;
-        [SerializeField] private float _tracerLifetime = 0.05f;
 
         public event Action<bool> EnemyHit;
         public string CurrentName => _slots[_current].Name;
+        public WeaponSlot CurrentSlot => _slots[_current];
 
         private PlayerController _player;
         private PlayerInputHandler _input;
         private int _current;
-        private float _nextFireTime;
+        private float _equipUntil;
         private float _flashOffTime;
         private GUIStyle _label;
 
@@ -76,6 +107,7 @@ namespace Blinkstrike
             for (int i = 0; i < _slots.Length; i++)
             {
                 var s = _slots[i];
+                s.InitializeAmmo();
                 if (s.Model == null)
                     s.Model = (i == 0 && oldGun != null) ? oldGun : MakePlaceholder(s, gunMaterial);
                 s.RestPosition = s.Model.localPosition;
@@ -111,7 +143,7 @@ namespace Blinkstrike
         {
             _current = index;
             for (int i = 0; i < _slots.Length; i++) _slots[i].Model.gameObject.SetActive(i == index);
-            _nextFireTime = Time.time + .15f;
+            _equipUntil = Time.time + .15f;
         }
 
         private void Cycle(int dir)
@@ -151,18 +183,21 @@ namespace Blinkstrike
 
             HandleSwitch();
             s = _slots[_current];
+            foreach (var slot in _slots) slot.FinishReload(Time.time);
 
             bool trigger = s.Automatic ? _input.FireHeld : Controls.Down(Command.Fire, true);
-            if (trigger && Time.time >= _nextFireTime) Fire(s);
+            if (trigger && Time.time >= _equipUntil && s.TryShoot(Time.time)) Fire(s);
         }
 
         private void Fire(WeaponSlot s)
         {
-            _nextFireTime = Time.time + s.FireInterval;
-
             Transform cam = _player.CameraTransform;
             Vector3 origin = cam.position;
             Vector3 muzzlePosition = s.Muzzle != null ? s.Muzzle.position : origin + cam.forward * .5f;
+            Vector3 toMuzzle = muzzlePosition - origin;
+            // If the barrel protrudes through cover, fire into that cover from the near side.
+            bool obstructed = RayUtil.Cast(origin, toMuzzle.normalized, toMuzzle.magnitude,
+                _player.transform, out _);
 
             for (int p = 0; p < s.Pellets; p++)
             {
@@ -172,21 +207,13 @@ namespace Blinkstrike
                         UnityEngine.Random.Range(-s.Spread, s.Spread),
                         UnityEngine.Random.Range(-s.Spread, s.Spread), 0) * Vector3.forward;
 
-                Vector3 endPoint = origin + direction * s.Range;
-                if (RayUtil.Cast(origin, direction, s.Range, _player.transform, out RaycastHit hit))
-                {
-                    endPoint = hit.point;
-                    Health target = hit.collider.GetComponentInParent<Health>();
-                    if (target != null && !target.IsDead)
-                    {
-                        target.TakeDamage(s.Damage);
-                        bool killed = target.IsDead;
-                        ProceduralSfx.Play(killed ? ProceduralSfx.Kill : ProceduralSfx.Hit, hit.point, 0.9f);
-                        EnemyHit?.Invoke(killed);
-                    }
-                    SpawnImpact(hit.point, hit.normal);
-                }
-                SpawnTracer(muzzlePosition, endPoint);
+                // The camera ray only aims the barrel. Damage requires an actual collision in flight.
+                Vector3 aim = RayUtil.Cast(origin, direction, s.Range, _player.transform, out var sight)
+                    ? sight.point : origin + direction * s.Range;
+                bool close = Vector3.Dot(aim - muzzlePosition, cam.forward) <= 0f;
+                Vector3 start = obstructed || close ? origin : muzzlePosition;
+                Projectile.Spawn(start, obstructed ? toMuzzle : aim - start, _player.transform,
+                    _tracerMaterial, cam, s.Pellets > 1, this, s);
             }
 
             _player.AddRecoil(s.CameraKick);
@@ -195,19 +222,17 @@ namespace Blinkstrike
             ProceduralSfx.Play(ProceduralSfx.Shot, origin, 0.5f);
         }
 
-        private void SpawnTracer(Vector3 from, Vector3 to)
+        internal void ResolveImpact(RaycastHit hit, float damage)
         {
-            var go = new GameObject("Tracer");
-            var line = go.AddComponent<LineRenderer>();
-            line.positionCount = 2;
-            line.SetPosition(0, from);
-            line.SetPosition(1, to);
-            line.startWidth = 0.03f;
-            line.endWidth = 0.03f;
-            line.sharedMaterial = _tracerMaterial;
-            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            line.receiveShadows = false;
-            Destroy(go, _tracerLifetime);
+            Health target = hit.collider.GetComponentInParent<Health>();
+            if (target != null && !target.IsDead)
+            {
+                target.TakeDamage(damage);
+                bool killed = target.IsDead;
+                ProceduralSfx.Play(killed ? ProceduralSfx.Kill : ProceduralSfx.Hit, hit.point, 0.9f);
+                EnemyHit?.Invoke(killed);
+            }
+            SpawnImpact(hit.point, hit.normal);
         }
 
         private void SpawnImpact(Vector3 point, Vector3 normal)
