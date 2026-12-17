@@ -7,10 +7,13 @@ namespace Blinkstrike
     public class Grunt : MonoBehaviour
     {
         public EnemyKind Kind;
+        [Tooltip("Не ходит: стоит на месте и стреляет, если видит игрока")]
+        public bool Stationary;
         [SerializeField] Material _laserMaterial;
         public Health Health { get; private set; }
         PlayerController player;
         NavMeshAgent agent;
+        Animator animator;
         LineRenderer laser;
         float cooldown, charge;
         public const float SniperAimDuration = 1.6f;
@@ -22,20 +25,47 @@ namespace Blinkstrike
         void Start()
         {
             // Configure after all Awake calls, so Health initialization cannot reset this.
-            Health.SetMax(Kind == EnemyKind.Sniper ? 1 : Kind == EnemyKind.Turret ? 3 : 2);
-            Color color = Kind == EnemyKind.Grunt ? Color.red :
-                Kind == EnemyKind.Shotgunner ? Color.yellow :
+            Health.SetMax(Kind == EnemyKind.Grunt || Kind == EnemyKind.Sniper ? 1 : Kind == EnemyKind.Turret ? 3 : 2);
+            Color color = Kind == EnemyKind.Grunt ? new Color(.91f, .2f, .17f) :
+                Kind == EnemyKind.Shotgunner ? new Color(1f, .78f, .1f) :
                 Kind == EnemyKind.Sniper ? new Color(.65f, .1f, 1f) : new Color(0f, .35f, 1f);
-            Transform body = transform.Find("Body");
-            if (body != null)
+            Transform model = transform.Find("Model");
+            animator = model != null ? model.GetComponent<Animator>() : null;
+            var capsule = GetComponent<CapsuleCollider>();
+            if (Kind == EnemyKind.Turret)
             {
-                foreach (var renderer in body.GetComponentsInChildren<Renderer>())
+                if (model != null) model.gameObject.SetActive(false);
+                Transform turretModel = transform.Find("TurretModel");
+                if (turretModel != null)
                 {
-                    var properties = new MaterialPropertyBlock();
-                    renderer.GetPropertyBlock(properties);
-                    properties.SetColor("_BaseColor", color);
-                    properties.SetColor("_Color", color);
-                    renderer.SetPropertyBlock(properties);
+                    turretModel.gameObject.SetActive(true);
+                    Tint(turretModel, color);
+                }
+                else
+                {
+                    // запасной вариант: старая капсула
+                    foreach (var n in new[] { "Body", "Gun" })
+                    {
+                        var t = transform.Find(n);
+                        if (t != null) t.gameObject.SetActive(true);
+                    }
+                    Tint(transform.Find("Body"), color);
+                }
+                animator = null;
+            }
+            else if (model != null)
+            {
+                // все красные, различаются формой и размером
+                Vector3 s = Kind == EnemyKind.Shotgunner ? new Vector3(1.3f, .95f, 1.3f)
+                          : Kind == EnemyKind.Sniper ? new Vector3(.85f, 1.25f, .85f)
+                          : Vector3.one;
+                model.localScale = s;
+                Tint(model, color);
+                if (capsule != null)
+                {
+                    capsule.radius *= s.x;
+                    capsule.height *= s.y;
+                    capsule.center = new Vector3(capsule.center.x, capsule.height * .5f, capsule.center.z);
                 }
             }
             player = FindAnyObjectByType<PlayerController>();
@@ -45,18 +75,32 @@ namespace Blinkstrike
             laser.startColor = laser.endColor = Color.red;
             laser.startWidth = laser.endWidth = .045f;
             laser.enabled = false;
-            if (Kind == EnemyKind.Grunt)
+            if ((Kind == EnemyKind.Grunt || Kind == EnemyKind.Shotgunner) && !Stationary)
             {
                 agent = gameObject.AddComponent<NavMeshAgent>();
-                agent.radius = .4f; agent.height = 1.8f; agent.speed = 3.2f;
+                agent.radius = .4f; agent.height = 1.8f; agent.speed = Kind == EnemyKind.Shotgunner ? 2.4f : 3.2f;
                 agent.angularSpeed = 360; agent.acceleration = 16;
                 if (NavMesh.SamplePosition(transform.position, out var hit, 3, NavMesh.AllAreas)) agent.Warp(hit.position);
             }
             Health.Died += Die;
             cooldown = 1;
         }
+        static void Tint(Transform root, Color c)
+        {
+            if (root == null) return;
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r.name.Contains("Rifle")) continue; // винтовка остаётся тёмной
+                var p = new MaterialPropertyBlock();
+                r.GetPropertyBlock(p);
+                p.SetColor("_BaseColor", c);
+                p.SetColor("_EmissionColor", c * .35f);
+                r.SetPropertyBlock(p);
+            }
+        }
         void Die(Health health)
         {
+            if (animator != null) animator.speed = 0;
             if (agent != null) agent.enabled = false;
             laser.enabled = false;
             foreach (var c in GetComponentsInChildren<Collider>()) c.enabled = false;
@@ -65,6 +109,7 @@ namespace Blinkstrike
         }
         void Update()
         {
+            if (GameManager.Paused) return;
             if (Health.IsDead || player == null) return;
             if (!GameManager.IsPlaying) { laser.enabled = false; if (agent != null && agent.isOnNavMesh) agent.isStopped = true; return; }
             Vector3 eye = transform.position + Vector3.up * 1.5f;
@@ -73,10 +118,17 @@ namespace Blinkstrike
             bool visible = delta.magnitude <= range && RayUtil.Cast(eye, delta.normalized, delta.magnitude + .3f, transform, out var hit) && hit.collider.GetComponentInParent<PlayerController>() != null;
             if (agent != null && agent.isOnNavMesh)
             {
-                agent.isStopped = visible && delta.magnitude < 11;
-                agent.stoppingDistance = visible ? 8 : .5f;
-                agent.SetDestination(player.transform.position);
+                bool closeRange = Kind == EnemyKind.Shotgunner;
+                agent.isStopped = closeRange
+                    ? delta.sqrMagnitude > 24f * 24f || (visible && delta.magnitude < 3.5f)
+                    : visible && delta.magnitude < 11;
+                agent.stoppingDistance = visible ? (closeRange ? 3f : 8f) : .5f;
+                if (!agent.isStopped) agent.SetDestination(player.transform.position);
             }
+            if (animator != null)
+                animator.speed = agent != null && agent.enabled
+                    ? Mathf.Clamp01(agent.velocity.magnitude / Mathf.Max(agent.speed, .01f))
+                    : 0f;
             if (visible)
             {
                 var flat = new Vector3(delta.x, 0, delta.z);
@@ -101,44 +153,125 @@ namespace Blinkstrike
                 for (int i = 0; i < pellets; i++)
                 {
                     Vector3 direction = Quaternion.Euler(pellets > 1 ? Random.Range(-3f, 3f) : 0, (i - (pellets - 1) * .5f) * 4, 0) * delta.normalized;
-                    EnemyBullet.Spawn(eye, direction * (pellets > 1 ? 22 : 15), transform, _laserMaterial);
+                    Projectile.Spawn(eye, direction, transform, _laserMaterial, player.CameraTransform, pellets > 1);
                 }
                 cooldown = Kind == EnemyKind.Turret ? .38f : Kind == EnemyKind.Shotgunner ? 1.5f : .85f;
             }
             ProceduralSfx.Play(ProceduralSfx.EnemyShot, eye, .7f);
         }
     }
-    public class EnemyBullet : MonoBehaviour
+    public sealed class Projectile : MonoBehaviour
     {
+        const float PlayerProjectileSpeed = 30f;
+        HitscanWeapon weapon;
+        bool playerShot;
+        float remaining, travelled;
+        float damage;
         Vector3 velocity;
         Transform owner;
-        float life;
-        public static void Spawn(Vector3 point, Vector3 speed, Transform source, Material material)
+        Transform viewer;
+        LineRenderer trail;
+        Vector3 tailOffset;
+        static readonly Vector3[] Ring = MakeRing();
+
+        static Vector3[] MakeRing()
         {
-            var go = new GameObject("Enemy projectile");
+            var points = new Vector3[24];
+            for (int i = 0; i < points.Length; i++)
+            {
+                float a = i * 2f * Mathf.PI / points.Length;
+                points[i] = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0) * .57f;
+            }
+            return points;
+        }
+
+        public static void Spawn(Vector3 point, Vector3 direction, Transform source, Material material,
+            Transform viewer, bool pellet, HitscanWeapon weapon = null, WeaponSlot slot = null)
+        {
+            bool friendly = weapon != null;
+            float speed = friendly ? PlayerProjectileSpeed : (pellet ? 22f : 15f);
+            var go = new GameObject(friendly ? "Player projectile" : "Enemy projectile");
             go.transform.position = point;
-            var b = go.AddComponent<EnemyBullet>(); b.velocity = speed; b.owner = source;
-            var trail = go.AddComponent<LineRenderer>(); trail.sharedMaterial = material;
-            trail.positionCount = 2; trail.startWidth = trail.endWidth = .1f;
-            trail.SetPosition(0, point); trail.SetPosition(1, point - speed.normalized * .45f);
+            var b = go.AddComponent<Projectile>();
+            b.velocity = direction.normalized * speed;
+            b.owner = source;
+            b.playerShot = friendly;
+            b.weapon = weapon;
+            b.remaining = friendly ? slot.Range : speed * 5f;
+            b.damage = friendly ? slot.Damage : 1;
+            b.viewer = viewer;
+            float diameter = friendly ? (pellet ? .045f : .085f) : (pellet ? .14f : .23f);
+            var core = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            core.name = "Bright core";
+            // The sphere is visual only. The original ray test handles all hits.
+            var collider = core.GetComponent<Collider>();
+            collider.enabled = false;
+            Destroy(collider);
+            core.transform.SetParent(go.transform, false);
+            core.transform.localScale = Vector3.one * diameter;
+            var mesh = core.GetComponent<MeshRenderer>();
+            mesh.sharedMaterial = material;
+            mesh.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            var tint = new MaterialPropertyBlock();
+            tint.SetColor("_BaseColor", friendly ? new Color(.75f, 1.9f, 2f) : new Color(2f, 1.8f, .72f));
+            mesh.SetPropertyBlock(tint);
+
+            var rim = new GameObject("Projectile rim").AddComponent<LineRenderer>();
+            rim.transform.SetParent(go.transform, false);
+            rim.transform.localScale = Vector3.one * diameter;
+            rim.sharedMaterial = material;
+            rim.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            rim.useWorldSpace = false;
+            rim.loop = true;
+            rim.positionCount = Ring.Length;
+            rim.SetPositions(Ring);
+            rim.startWidth = rim.endWidth = diameter * .19f;
+            tint.SetColor("_BaseColor", friendly ? new Color(.05f, .75f, 1f) : new Color(1f, .32f, .035f));
+            rim.SetPropertyBlock(tint);
+
+            b.trail = go.AddComponent<LineRenderer>();
+            b.trail.sharedMaterial = material;
+            if (friendly) b.trail.SetPropertyBlock(tint);
+            b.trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            b.trail.positionCount = 2;
+            b.trail.startWidth = diameter * .65f;
+            b.trail.endWidth = .012f;
+            b.tailOffset = b.velocity.normalized * (pellet ? .4f : .72f);
+            b.UpdateVisual();
+        }
+
+        void UpdateVisual()
+        {
+            Vector3 point = transform.position;
+            if (viewer && (viewer.position - point).sqrMagnitude > .0001f)
+                transform.LookAt(viewer);
+            trail.SetPosition(0, point);
+            trail.SetPosition(1, point - (playerShot ? Vector3.ClampMagnitude(tailOffset, travelled) : tailOffset));
         }
         void Update()
         {
+            if (GameManager.Paused) return;
             if (!GameManager.IsPlaying) { Destroy(gameObject); return; }
-            Vector3 step = velocity * Time.deltaTime;
-            if (RayUtil.Cast(transform.position, step.normalized, step.magnitude, owner, out var hit))
+            float distance = Mathf.Min(remaining, velocity.magnitude * Time.deltaTime);
+            Vector3 direction = velocity.normalized;
+            if (RayUtil.Cast(transform.position, direction, distance, owner, out var hit))
             {
-                var player = hit.collider.GetComponentInParent<PlayerController>();
-                if (player != null) player.Health.TakeDamage(1);
+                if (playerShot)
+                {
+                    if (weapon) weapon.ResolveImpact(hit, damage);
+                }
+                else
+                {
+                    var player = hit.collider.GetComponentInParent<PlayerController>();
+                    if (player != null) player.Health.TakeDamage(damage);
+                }
                 Destroy(gameObject); return;
             }
-            transform.position += step;
-            var line = GetComponent<LineRenderer>();
-            line.SetPosition(0, transform.position); line.SetPosition(1, transform.position - velocity.normalized * .45f);
-            life += Time.deltaTime; if (life > 5) Destroy(gameObject);
+            transform.position += direction * distance;
+            travelled += distance;
+            remaining -= distance;
+            if (remaining <= 0f) { Destroy(gameObject); return; }
+            UpdateVisual();
         }
     }
 }
-
-
-

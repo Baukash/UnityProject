@@ -7,10 +7,11 @@ namespace Blinkstrike
 {
     public enum GameState { Playing, Won, Lost }
 
+    [DefaultExecutionOrder(-80)]
     public class GameManager : MonoBehaviour
     {
         [Tooltip("If on, the level is won as soon as the last enemy dies. Turn off when the level should end at an Exit Zone.")]
-        [SerializeField] private bool _winWhenAllEnemiesDead = true;   
+        [SerializeField] private bool _winWhenAllEnemiesDead = true;
         public static GameManager Instance { get; private set; }
 
         public static bool IsPlaying => Instance == null || Instance.State == GameState.Playing;
@@ -22,25 +23,27 @@ namespace Blinkstrike
 
         public event Action<GameState> StateChanged;
         public event Action EnemyCountChanged;
+        public event Action<Vector3> EnemyKilled;
 
-        private InputAction _restart;
+        private OptionsPanel options;
+        public static bool Paused => Instance != null && Instance.options != null && Instance.options.Visible;
         private PlayerController _player;
         private bool _restarting;
 
         private void Awake()
         {
-            Instance = this; gameObject.AddComponent<ArenaUpgrade>();
+            Instance = this;
+            // Old arena only: ArenaUpgrade re-layouts enemies and cover of the original Level01.
+            // Other levels must not be touched.
+            if (GameObject.Find("Arena") != null) gameObject.AddComponent<ArenaUpgrade>();
             Time.timeScale = 1f;
-            _restart = new InputAction("Restart", InputActionType.Button, "<Keyboard>/r");
+            options = gameObject.AddComponent<OptionsPanel>();
         }
-
-        private void OnEnable() => _restart.Enable();
-
-        private void OnDisable() => _restart.Disable();
 
         private void OnDestroy()
         {
-            _restart.Dispose();
+            Time.timeScale = 1;
+            AudioListener.pause = false;
             if (Instance == this) Instance = null;
         }
 
@@ -48,6 +51,8 @@ namespace Blinkstrike
         {
             _player = FindAnyObjectByType<PlayerController>();
             if (_player != null) _player.Health.Died += OnPlayerDied;
+            if (_player != null && GameProgress.CurrentIndex() >= GameProgress.TeleportFromIndex)
+                _player.gameObject.AddComponent<TeleportAbility>();
 
             foreach (Grunt grunt in FindObjectsByType<Grunt>(FindObjectsSortMode.None))
             {
@@ -61,7 +66,15 @@ namespace Blinkstrike
 
         private void Update()
         {
-            if (_restart.WasPressedThisFrame()) Restart();
+            if (Paused) return;
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                if (State == GameState.Playing) options.OpenPause(this);
+                else BackToMenu();
+                return;
+            }
+            if (Controls.Down(Command.Restart, true)) Restart();
+            if (Controls.Down(Command.Next, true) && State == GameState.Won) LoadNext();
             if (State == GameState.Playing) ElapsedTime += Time.deltaTime;
         }
 
@@ -75,17 +88,31 @@ namespace Blinkstrike
             else SceneManager.LoadScene(scene.name); // needs the scene in Build Settings
         }
 
+        public void LoadNext()
+        {
+            int current = GameProgress.CurrentIndex();
+            if (_restarting || !GameProgress.HasNext(current)) return;
+            _restarting = true;
+            GameProgress.Load(current + 1);
+        }
+
+        public void BackToMenu()
+        {
+            if (_restarting || !Application.CanStreamedLevelBeLoaded(GameProgress.MenuScene)) return;
+            _restarting = true;
+            GameProgress.LoadMenu();
+        }
+
         private void OnEnemyDied(Health health)
         {
             EnemiesAlive = Mathf.Max(0, EnemiesAlive - 1);
             EnemyCountChanged?.Invoke();
-
-            // Victory requires the exit zone after the last kill.
+            EnemyKilled?.Invoke(health.transform.position);
         }
 
         public void ReachExit()
         {
-            if (State == GameState.Playing && EnemiesAlive == 0) SetState(GameState.Won);
+            if (!Paused && State == GameState.Playing && EnemiesAlive == 0) SetState(GameState.Won);
         }
 
         private void OnPlayerDied(Health health)
@@ -96,9 +123,12 @@ namespace Blinkstrike
         private void SetState(GameState newState)
         {
             State = newState;
-            if (newState == GameState.Won && _player != null) _player.SetControl(false);
+            if (newState == GameState.Won)
+            {
+                GameProgress.CompleteCurrent(ElapsedTime);   // unlock the next level
+                if (_player != null) _player.SetControl(false);
+            }
             StateChanged?.Invoke(newState);
         }
     }
 }
-
