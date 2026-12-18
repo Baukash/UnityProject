@@ -130,6 +130,7 @@ namespace Blinkstrike
             if (GameManager.Paused) return;
             if (Health.IsDead || player == null) return;
             if (!GameManager.IsPlaying) { laser.enabled = false; if (agent != null && agent.isOnNavMesh) agent.isStopped = true; return; }
+            if (Time.timeSinceLevelLoad < .5f) { laser.enabled = false; return; }   // grace period при старте уровня
             Vector3 eye = transform.position + Vector3.up * 1.5f;
             Vector3 delta = player.HeadPosition - eye;
             float range = Kind == EnemyKind.Sniper ? 35 : Kind == EnemyKind.Shotgunner ? 7 : 19;

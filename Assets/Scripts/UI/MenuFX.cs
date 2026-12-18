@@ -136,7 +136,7 @@ namespace Blinkstrike
         private IEnumerator FadeOutThen(Action action)
         {
             _group.blocksRaycasts = true;
-            for (float t = 0; t < 1f; t += Time.unscaledDeltaTime / .35f)
+            for (float t = 0; t < 1f; t += Time.unscaledDeltaTime / .25f)
             {
                 _group.alpha = t;
                 yield return null;
@@ -151,8 +151,8 @@ namespace Blinkstrike
         private IEnumerator FadeIn()
         {
             _group.alpha = 1f;
-            yield return new WaitForSecondsRealtime(.05f);
-            for (float t = 0; t < 1f; t += Time.unscaledDeltaTime / .5f)
+            yield return null;
+            for (float t = 0; t < 1f; t += Time.unscaledDeltaTime / .2f)
             {
                 _group.alpha = 1f - t;
                 yield return null;

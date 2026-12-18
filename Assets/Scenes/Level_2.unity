@@ -43702,9 +43702,13 @@ PrefabInstance:
       propertyPath: m_Name
       value: Shotgunner
       objectReference: {fileID: 0}
+    - target: {fileID: 1623345098309747786, guid: 599b0ee9cee024859a6e4d1bff2ec7ee, type: 3}
+      propertyPath: m_Radius
+      value: 0.5
+      objectReference: {fileID: 0}
     - target: {fileID: 1727889671579653667, guid: 599b0ee9cee024859a6e4d1bff2ec7ee, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 67.5
+      value: 69.29
       objectReference: {fileID: 0}
     - target: {fileID: 1727889671579653667, guid: 599b0ee9cee024859a6e4d1bff2ec7ee, type: 3}
       propertyPath: m_LocalPosition.y
