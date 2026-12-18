@@ -49,11 +49,15 @@ namespace Blinkstrike
             var bg = new GameObject("Background", typeof(RectTransform), typeof(Image));
             bg.transform.SetParent(root, false);
             Stretch((RectTransform)bg.transform);
-            bg.GetComponent<Image>().color = Bg;
+            bg.GetComponent<Image>().color = new Color(Bg.r, Bg.g, Bg.b, 0.45f);
             bg.GetComponent<Image>().raycastTarget = false;
 
-            // Title (always visible)
-            Text(root, "BLINKSTRIKE", 150, new Vector2(0, 340), new Vector2(1400, 200), TextAnchor.MiddleCenter, Accent);
+            
+            var title = Text(root, "BLINKSTRIKE", 150, new Vector2(0, 340), new Vector2(1400, 200), TextAnchor.MiddleCenter, Accent);
+            var glow = title.gameObject.AddComponent<Outline>();
+            glow.effectColor = new Color(1f, .15f, .15f, .35f);
+            glow.effectDistance = new Vector2(4, -4);
+            title.gameObject.AddComponent<UiPulse>();
             Text(root, "Minimalist first-person shooter", 38, new Vector2(0, 240), new Vector2(1400, 60), TextAnchor.MiddleCenter, Soft);
 
             _main = Panel(root, "MainPanel");
@@ -70,7 +74,7 @@ namespace Blinkstrike
             int idx = GameProgress.ContinueIndex();
             string playLabel = GameProgress.UnlockedCount > 1 ? "CONTINUE  (LEVEL " + (idx + 1) + ")" : "PLAY";
 
-            Button(_main.transform, playLabel, new Vector2(0, 90), new Vector2(620, 90), () => GameProgress.Load(idx), GameProgress.Exists(idx));
+            Button(_main.transform, playLabel, new Vector2(0, 90), new Vector2(620, 90), () => ScreenFader.Run(() => GameProgress.Load(idx)), GameProgress.Exists(idx));
             Button(_main.transform, "LEVEL SELECT", new Vector2(0, -20), new Vector2(620, 90), () => Show(_levels));
             Button(_main.transform, "SETTINGS", new Vector2(0, -130), new Vector2(620, 90), () => options.OpenSettings());
             Button(_main.transform, "RESET PROGRESS", new Vector2(0, -240), new Vector2(620, 90), () => Show(_confirmReset));
@@ -111,7 +115,7 @@ namespace Blinkstrike
                 if (unlocked && GameProgress.Best(i) > 0)
                     label += $"\nBest {GameProgress.Best(i):0.00}s\nLast {GameProgress.Last(i):0.00}s";
                 float x = (i - 2) * 330f;
-                Button(_levels.transform, label, new Vector2(x, -20), new Vector2(300, 170), () => GameProgress.Load(level), exists && unlocked);
+                Button(_levels.transform, label, new Vector2(x, -20), new Vector2(300, 170), () => ScreenFader.Run(() => GameProgress.Load(level)), exists && unlocked);
             }
 
             Button(_levels.transform, "BACK", new Vector2(0, -230), new Vector2(420, 80), () => Show(_main));
@@ -185,6 +189,7 @@ namespace Blinkstrike
             img.color = Color.white;
             var btn = go.GetComponent<Button>();
             btn.targetGraphic = img;
+            go.AddComponent<ButtonFx>();
 
             var colors = btn.colors;
             colors.normalColor = new Color(0.08f, 0.13f, 0.28f);
