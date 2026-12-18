@@ -382,9 +382,11 @@ MonoBehaviour:
     PlaceholderScale: {x: 0.12, y: 0.14, z: 0.55}
   - Name: SMG
     UnlockLevel: 1
-    Damage: 1
+    Damage: 0.33333334
     Range: 45
-    FireInterval: 0.08
+    FireInterval: 0.14
+    MagazineSize: 20
+    ReloadSeconds: 2
     Spread: 3.5
     Pellets: 1
     CameraKick: 0.35
@@ -394,8 +396,8 @@ MonoBehaviour:
   - Name: SHOTGUN
     UnlockLevel: 3
     Damage: 1
-    Range: 18
-    FireInterval: 1
+    Range: 7
+    FireInterval: 1.5
     Spread: 6
     Pellets: 8
     CameraKick: 2.2
@@ -407,7 +409,6 @@ MonoBehaviour:
   _flashDuration: 0.04
   _tracerMaterial: {fileID: 2100000, guid: cf17e8001ec4b4ece8425c21e738b6b9, type: 2}
   _impactMaterial: {fileID: 2100000, guid: dee070110870c4dd08780e2015a4f38e, type: 2}
-  _tracerLifetime: 0.05
 --- !u!114 &5175226734768774782
 MonoBehaviour:
   m_ObjectHideFlags: 0

@@ -171,16 +171,20 @@ namespace Blinkstrike
                 for (int i = 0; i < pellets; i++)
                 {
                     Vector3 direction = Quaternion.Euler(pellets > 1 ? Random.Range(-3f, 3f) : 0, (i - (pellets - 1) * .5f) * 4, 0) * delta.normalized;
-                    EnemyBullet.Spawn(eye, direction * (pellets > 1 ? 22 : 15), transform, _laserMaterial,
-                        player.CameraTransform, pellets > 1);
+                    Projectile.Spawn(eye, direction, transform, _laserMaterial, player.CameraTransform, pellets > 1);
                 }
                 cooldown = Kind == EnemyKind.Turret ? .38f : Kind == EnemyKind.Shotgunner ? 1.5f : .85f;
             }
             ProceduralSfx.Play(ProceduralSfx.EnemyShot, eye, .7f);
         }
     }
-    public class EnemyBullet : MonoBehaviour
+    public sealed class Projectile : MonoBehaviour
     {
+        const float PlayerProjectileSpeed = 30f;
+        HitscanWeapon weapon;
+        bool playerShot;
+        float remaining, travelled;
+        float damage;
         Vector3 velocity;
         Transform owner;
         Transform viewer;
@@ -199,15 +203,22 @@ namespace Blinkstrike
             return points;
         }
 
-        float life;
-        public static void Spawn(Vector3 point, Vector3 speed, Transform source, Material material,
-            Transform viewer, bool pellet)
+        public static void Spawn(Vector3 point, Vector3 direction, Transform source, Material material,
+            Transform viewer, bool pellet, HitscanWeapon weapon = null, WeaponSlot slot = null)
         {
-            var go = new GameObject("Enemy projectile");
+            bool friendly = weapon != null;
+            float speed = friendly ? PlayerProjectileSpeed : (pellet ? 22f : 15f);
+            var go = new GameObject(friendly ? "Player projectile" : "Enemy projectile");
             go.transform.position = point;
-            var b = go.AddComponent<EnemyBullet>(); b.velocity = speed; b.owner = source;
+            var b = go.AddComponent<Projectile>();
+            b.velocity = direction.normalized * speed;
+            b.owner = source;
+            b.playerShot = friendly;
+            b.weapon = weapon;
+            b.remaining = friendly ? slot.Range : speed * 5f;
+            b.damage = friendly ? slot.Damage : 1;
             b.viewer = viewer;
-            float diameter = pellet ? .14f : .23f;
+            float diameter = friendly ? (pellet ? .045f : .085f) : (pellet ? .14f : .23f);
             var core = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             core.name = "Bright core";
             // The sphere is visual only. The original ray test handles all hits.
@@ -220,10 +231,10 @@ namespace Blinkstrike
             mesh.sharedMaterial = material;
             mesh.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             var tint = new MaterialPropertyBlock();
-            tint.SetColor("_BaseColor", new Color(2f, 1.8f, .72f));
+            tint.SetColor("_BaseColor", friendly ? new Color(.75f, 1.9f, 2f) : new Color(2f, 1.8f, .72f));
             mesh.SetPropertyBlock(tint);
 
-            var rim = new GameObject("Orange rim").AddComponent<LineRenderer>();
+            var rim = new GameObject("Projectile rim").AddComponent<LineRenderer>();
             rim.transform.SetParent(go.transform, false);
             rim.transform.localScale = Vector3.one * diameter;
             rim.sharedMaterial = material;
@@ -233,16 +244,17 @@ namespace Blinkstrike
             rim.positionCount = Ring.Length;
             rim.SetPositions(Ring);
             rim.startWidth = rim.endWidth = diameter * .19f;
-            tint.SetColor("_BaseColor", new Color(1f, .32f, .035f));
+            tint.SetColor("_BaseColor", friendly ? new Color(.05f, .75f, 1f) : new Color(1f, .32f, .035f));
             rim.SetPropertyBlock(tint);
 
             b.trail = go.AddComponent<LineRenderer>();
             b.trail.sharedMaterial = material;
+            if (friendly) b.trail.SetPropertyBlock(tint);
             b.trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             b.trail.positionCount = 2;
             b.trail.startWidth = diameter * .65f;
             b.trail.endWidth = .012f;
-            b.tailOffset = speed.normalized * (pellet ? .4f : .72f);
+            b.tailOffset = b.velocity.normalized * (pellet ? .4f : .72f);
             b.UpdateVisual();
         }
 
@@ -252,22 +264,32 @@ namespace Blinkstrike
             if (viewer && (viewer.position - point).sqrMagnitude > .0001f)
                 transform.LookAt(viewer);
             trail.SetPosition(0, point);
-            trail.SetPosition(1, point - tailOffset);
+            trail.SetPosition(1, point - (playerShot ? Vector3.ClampMagnitude(tailOffset, travelled) : tailOffset));
         }
         void Update()
         {
             if (GameManager.Paused) return;
             if (!GameManager.IsPlaying) { Destroy(gameObject); return; }
-            Vector3 step = velocity * Time.deltaTime;
-            if (RayUtil.Cast(transform.position, step.normalized, step.magnitude, owner, out var hit))
+            float distance = Mathf.Min(remaining, velocity.magnitude * Time.deltaTime);
+            Vector3 direction = velocity.normalized;
+            if (RayUtil.Cast(transform.position, direction, distance, owner, out var hit))
             {
-                var player = hit.collider.GetComponentInParent<PlayerController>();
-                if (player != null) player.Health.TakeDamage(1);
+                if (playerShot)
+                {
+                    if (weapon) weapon.ResolveImpact(hit, damage);
+                }
+                else
+                {
+                    var player = hit.collider.GetComponentInParent<PlayerController>();
+                    if (player != null) player.Health.TakeDamage(damage);
+                }
                 Destroy(gameObject); return;
             }
-            transform.position += step;
+            transform.position += direction * distance;
+            travelled += distance;
+            remaining -= distance;
+            if (remaining <= 0f) { Destroy(gameObject); return; }
             UpdateVisual();
-            life += Time.deltaTime; if (life > 5) Destroy(gameObject);
         }
     }
 }

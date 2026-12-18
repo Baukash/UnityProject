@@ -13,7 +13,7 @@ namespace Blinkstrike
         private static readonly Color Soft = new Color(0.6f, 0.75f, 1f);
 
         private Font _font;
-        private GameObject _main, _levels;
+        private GameObject _main, _levels, _confirmReset;
         private OptionsPanel options;
         private void Start()
         {
@@ -58,11 +58,11 @@ namespace Blinkstrike
 
             _main = Panel(root, "MainPanel");
             _levels = Panel(root, "LevelsPanel");
+            _confirmReset = Panel(root, "ConfirmReset");
 
             BuildMain();
             BuildLevels();
-
-
+            BuildReset();
         }
 
         private void BuildMain()
@@ -73,7 +73,29 @@ namespace Blinkstrike
             Button(_main.transform, playLabel, new Vector2(0, 90), new Vector2(620, 90), () => GameProgress.Load(idx), GameProgress.Exists(idx));
             Button(_main.transform, "LEVEL SELECT", new Vector2(0, -20), new Vector2(620, 90), () => Show(_levels));
             Button(_main.transform, "SETTINGS", new Vector2(0, -130), new Vector2(620, 90), () => options.OpenSettings());
-            Button(_main.transform, "QUIT", new Vector2(0, -240), new Vector2(620, 90), Quit);
+            Button(_main.transform, "RESET PROGRESS", new Vector2(0, -240), new Vector2(620, 90), () => Show(_confirmReset));
+            Button(_main.transform, "QUIT", new Vector2(0, -350), new Vector2(620, 90), Quit);
+        }
+
+        private void BuildReset()
+        {
+            var panel = _confirmReset.transform;
+            Text(panel, "RESET PROGRESS?", 60, new Vector2(0, 90), new Vector2(1200, 90), TextAnchor.MiddleCenter, Accent);
+            Text(panel, "Only Level 1 will stay unlocked. All level times will be erased.\nYour settings will stay the same. This cannot be undone.",
+                34, new Vector2(0, -40), new Vector2(1440, 125), TextAnchor.MiddleCenter, Color.white);
+            Button(panel, "CANCEL", new Vector2(-245, -205), new Vector2(450, 90), () => Show(_main));
+            var reset = Button(panel, "YES, RESET", new Vector2(245, -205), new Vector2(450, 90), () =>
+            {
+                GameProgress.ResetProgress();
+                GameProgress.LoadMenu();
+            });
+            reset.GetComponentInChildren<Text>().color = Accent;
+        }
+
+        private void Update()
+        {
+            if (_confirmReset.activeSelf && UnityEngine.InputSystem.Keyboard.current?.escapeKey.wasPressedThisFrame == true)
+                Show(_main);
         }
 
         private void BuildLevels()
@@ -97,8 +119,10 @@ namespace Blinkstrike
 
         private void Show(GameObject panel)
         {
+            EventSystem.current?.SetSelectedGameObject(null);
             _main.SetActive(panel == _main);
             _levels.SetActive(panel == _levels);
+            _confirmReset.SetActive(panel == _confirmReset);
         }
 
         internal static void Quit()
