@@ -1,5 +1,7 @@
 using UnityEngine;
 using UnityEngine.AI;
+using System.Collections;
+
 namespace Blinkstrike
 {
     public enum EnemyKind { Grunt, Shotgunner, Sniper, Turret }
@@ -106,12 +108,29 @@ namespace Blinkstrike
             foreach (var c in GetComponentsInChildren<Collider>()) c.enabled = false;
             transform.Rotate(-90, 0, 0);
             Destroy(gameObject, 1.5f);
+            StartCoroutine(Dissolve());
+        }
+        IEnumerator Dissolve()
+        {
+            var renderers = GetComponentsInChildren<Renderer>();
+            for (float t = 0f; t < 1f; t += Time.deltaTime / 1.2f)
+            {
+                foreach (var r in renderers)
+                {
+                    var p = new MaterialPropertyBlock();
+                    r.GetPropertyBlock(p);          
+                    p.SetFloat("_Dissolve", t);
+                    r.SetPropertyBlock(p);
+                }
+                yield return null;
+            }
         }
         void Update()
         {
             if (GameManager.Paused) return;
             if (Health.IsDead || player == null) return;
             if (!GameManager.IsPlaying) { laser.enabled = false; if (agent != null && agent.isOnNavMesh) agent.isStopped = true; return; }
+            if (Time.timeSinceLevelLoad < .5f) { laser.enabled = false; return; }   // grace period при старте уровня
             Vector3 eye = transform.position + Vector3.up * 1.5f;
             Vector3 delta = player.HeadPosition - eye;
             float range = Kind == EnemyKind.Sniper ? 35 : Kind == EnemyKind.Shotgunner ? 7 : 19;

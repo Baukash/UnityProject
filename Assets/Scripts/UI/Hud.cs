@@ -209,7 +209,7 @@ _subText.text = "Time " + FormatTime(_game.ElapsedTime) + "\n" + (hasNext ? Cont
             }
 
             _subText = CreateText("SubMessage", root, "", 48, TextAnchor.UpperCenter,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 20f), new Vector2(1400f, 160f));
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -60f), new Vector2(1400f, 160f));
         }
 
         private Image CreateCrosshairPart(RectTransform parent, Vector2 position, Vector2 size)
